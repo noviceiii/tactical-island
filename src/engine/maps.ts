@@ -111,19 +111,37 @@ const FOUR_WINDS: string[] = [
   'www~~b.f.==Z',
 ];
 
+// Two islands without a land connection: armies must cross by ferry or helicopter.
+const SPLIT_ISLES: string[] = [
+  'wwwwwwwwwwww',
+  'w~bbbbb~wwww',
+  '~b..f.hb~www',
+  '~bF.=.fb~www',
+  '~DH.=..hb~ww',
+  '~b..=f..b~ww',
+  '~b.f=.Mb~w~b',
+  '~b..=..b~w~Z',
+  '~b.f=.fb~www',
+  '~b.X=..b~www',
+  '~Sb..hbb~www',
+  'w~~bbbb~~www',
+  'ww~~~~~~wwww',
+  'wwwwwwwwwwww',
+];
+
 export interface MapInfo {
   id: string;
   name: string;
   /** Allowed player counts. */
   minPlayers: number;
   maxPlayers: number;
-  description: string;
 }
 
 export const MAP_LIST: MapInfo[] = [
-  { id: 'twin-reef', name: 'Zwillingsriff', minPlayers: 2, maxPlayers: 2, description: 'Zwei Inseln, verbunden durch eine schmale Landbrücke.' },
-  { id: 'four-winds', name: 'Vier Winde', minPlayers: 2, maxPlayers: 4, description: 'Vier Küsten rund um ein umkämpftes Flugfeld-Zentrum.' },
-  { id: 'random', name: 'Zufallsarchipel', minPlayers: 2, maxPlayers: 4, description: 'Prozedural erzeugte, symmetrische Inselwelt.' },
+  { id: 'twin-reef', name: 'Zwillingsriff', minPlayers: 2, maxPlayers: 2 },
+  { id: 'four-winds', name: 'Vier Winde', minPlayers: 2, maxPlayers: 4 },
+  { id: 'split-isles', name: 'Getrennte Ufer', minPlayers: 2, maxPlayers: 2 },
+  { id: 'random', name: 'Zufallsarchipel', minPlayers: 2, maxPlayers: 4 },
 ];
 
 export function getMap(id: string, players: number, seed: number): GameMap {
@@ -132,6 +150,8 @@ export function getMap(id: string, players: number, seed: number): GameMap {
       return buildSymmetricMap('twin-reef', 'Zwillingsriff', TWIN_REEF, 'point');
     case 'four-winds':
       return buildSymmetricMap('four-winds', 'Vier Winde', FOUR_WINDS, 'quad');
+    case 'split-isles':
+      return buildSymmetricMap('split-isles', 'Getrennte Ufer', SPLIT_ISLES, 'point');
     case 'random':
       return generateMap({ players, seed });
     default:

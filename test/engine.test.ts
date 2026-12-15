@@ -77,7 +77,8 @@ describe('maps', () => {
       // Every player owns at least one land factory.
       expect(game.map.tiles.some((t) => t.building?.owner === p && t.building.type === 'factory')).toBe(true);
     }
-    for (let i = 1; i < hqs.length; i++) expect(landConnected(game.map, hqs[0]!.i, hqs[i]!.i)).toBe(true);
+    // Islands on "Getrennte Ufer" are separated on purpose.
+    for (let i = 1; i < hqs.length; i++) expect(landConnected(game.map, hqs[0]!.i, hqs[i]!.i)).toBe(id !== 'split-isles');
     // Shipyards must touch water.
     game.map.tiles.forEach((t, i) => {
       if (t.building?.type !== 'shipyard') return;

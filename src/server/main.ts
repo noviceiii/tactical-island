@@ -100,13 +100,13 @@ wss.on('connection', (ws: WebSocket) => {
       count = 0;
     }
     if (++count > RATE_LIMIT) {
-      conn.send({ t: 'error', message: 'Zu viele Nachrichten.' });
+      conn.send({ t: 'error', message: 'err.tooManyMessages' });
       return;
     }
     if (isBinary) return;
     const msg = parseClientMessage(data.toString());
     if (!msg) {
-      conn.send({ t: 'error', message: 'Ungültige Nachricht.' });
+      conn.send({ t: 'error', message: 'err.invalidMessage' });
       return;
     }
     manager.handle(conn, msg);

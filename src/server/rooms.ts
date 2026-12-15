@@ -2,10 +2,10 @@
 // every action is validated by the engine and each seat only receives its view.
 
 import { randomBytes, randomInt } from 'node:crypto';
-import { aiStep } from '../engine/ai.js';
+import { aiPlayersToAct, aiStep } from '../engine/ai.js';
 import { MAP_LIST, getMap } from '../engine/maps.js';
 import { applyAction, createGame, eventsFor, viewFor } from '../engine/rules.js';
-import type { AiLevel, GameEvent, GameState } from '../engine/types.js';
+import { DEFAULT_RULES, type AiLevel, type GameEvent, type GameRules, type GameState } from '../engine/types.js';
 import type { ClientMessage, LobbyInfo, ServerMessage, SlotKind } from '../shared/protocol.js';
 
 export interface Connection {
@@ -26,8 +26,11 @@ interface Room {
   hostSeat: number;
   mapId: string;
   fog: boolean;
+  rules: GameRules;
   seed: number;
   slots: Slot[];
+  /** Round-robin pointer over AI players in simultaneous mode. */
+  aiTurn: number;
   state: GameState | null;
   aiTimer: ReturnType<typeof setTimeout> | null;
   lastActivity: number;
@@ -68,7 +71,7 @@ export class RoomManager {
     try {
       this.dispatch(conn, msg);
     } catch (err) {
-      conn.send({ t: 'error', message: err instanceof UserError ? err.message : 'Interner Fehler.' });
+      conn.send({ t: 'error', message: err instanceof UserError ? err.message : 'err.internal' });
       if (!(err instanceof UserError)) console.error(err);
     }
   }
@@ -127,12 +130,12 @@ export class RoomManager {
     switch (msg.t) {
       case 'setSlot': {
         this.requireHostLobby(room, seat);
-        if (msg.seat >= room.slots.length) throw new UserError('Ungültiger Platz.');
-        if (msg.seat === room.hostSeat) throw new UserError('Der eigene Platz kann nicht geändert werden.');
+        if (msg.seat >= room.slots.length) throw new UserError('err.badSeat');
+        if (msg.seat === room.hostSeat) throw new UserError('err.ownSeat');
         const slot = room.slots[msg.seat]!;
         if (slot.conn) {
           this.seatOf.delete(slot.conn.id);
-          slot.conn.send({ t: 'error', message: 'Du wurdest vom Gastgeber entfernt.' });
+          slot.conn.send({ t: 'error', message: 'err.kicked' });
           slot.conn.send({ t: 'left' });
         }
         Object.assign(slot, {
@@ -145,10 +148,10 @@ export class RoomManager {
       case 'setOptions': {
         this.requireHostLobby(room, seat);
         const info = MAP_LIST.find((m) => m.id === msg.mapId);
-        if (!info) throw new UserError('Unbekannte Karte.');
+        if (!info) throw new UserError('err.unknownMap');
         const players = Math.min(Math.max(msg.players, info.minPlayers), info.maxPlayers);
         if (room.slots.slice(players).some((s) => s.kind === 'human')) {
-          throw new UserError('Zuerst Mitspieler auf den entfernten Plätzen entfernen.');
+          throw new UserError('err.removePlayersFirst');
         }
         while (room.slots.length > players) room.slots.pop();
         while (room.slots.length < players) {
@@ -157,18 +160,20 @@ export class RoomManager {
         }
         room.mapId = info.id;
         room.fog = msg.fog;
+        room.rules = { ...msg.rules };
         this.broadcastLobby(room);
         return;
       }
       case 'start': {
         this.requireHostLobby(room, seat);
-        if (room.slots.some((s) => s.kind === 'open')) throw new UserError('Alle Plätze müssen besetzt sein.');
+        if (room.slots.some((s) => s.kind === 'open')) throw new UserError('err.seatsOpen');
         room.seed = randomInt(1, 2 ** 31 - 1);
         const map = getMap(room.mapId, room.slots.length, room.seed);
         room.state = createGame({
           map,
           seed: room.seed,
           fog: room.fog,
+          rules: room.rules,
           players: room.slots.map((s) => ({ name: s.name, kind: s.kind === 'ai' ? 'ai' : 'human', aiLevel: s.aiLevel })),
         });
         this.broadcastGame(room, null, []);
@@ -176,10 +181,10 @@ export class RoomManager {
         return;
       }
       case 'action': {
-        if (!room.state) throw new UserError('Das Spiel hat noch nicht begonnen.');
+        if (!room.state) throw new UserError('err.notStarted');
         const before = room.state;
         const result = applyAction(before, seat, msg.action);
-        if (!result.ok) throw new UserError(result.error ?? 'Ungültige Aktion.');
+        if (!result.ok) throw new UserError(result.error ?? 'err.invalidAction');
         room.state = result.state;
         this.broadcastGame(room, before, result.events);
         this.scheduleAi(room);
@@ -206,7 +211,8 @@ export class RoomManager {
         : { kind: 'ai' as const, name: aiName(seat, 'normal'), aiLevel: 'normal' as const, token: null, conn: null });
     const mapId = players === 2 ? 'twin-reef' : 'four-winds';
     const room: Room = {
-      code, hostSeat: 0, mapId, fog: true, seed: 0, slots, state: null, aiTimer: null, lastActivity: this.now(),
+      code, hostSeat: 0, mapId, fog: true, rules: { ...DEFAULT_RULES }, seed: 0, slots, state: null, aiTimer: null,
+      aiTurn: 0, lastActivity: this.now(),
     };
     this.rooms.set(code, room);
     this.seatOf.set(conn.id, { room, seat: 0 });
@@ -216,10 +222,10 @@ export class RoomManager {
 
   private join(conn: Connection, code: string, name: string): void {
     const room = this.rooms.get(code);
-    if (!room) throw new UserError('Raum nicht gefunden.');
-    if (room.state) throw new UserError('Das Spiel läuft bereits. Nur bisherige Spieler können zurückkehren.');
+    if (!room) throw new UserError('err.roomNotFound');
+    if (room.state) throw new UserError('err.alreadyRunning');
     const seat = room.slots.findIndex((s) => s.kind === 'open');
-    if (seat < 0) throw new UserError('Kein freier Platz. Der Gastgeber muss einen Platz öffnen.');
+    if (seat < 0) throw new UserError('err.noFreeSeat');
     this.detach(conn);
     const token = newToken();
     Object.assign(room.slots[seat]!, { kind: 'human', name, token, conn });
@@ -232,12 +238,12 @@ export class RoomManager {
   private resume(conn: Connection, code: string, token: string): void {
     const room = this.rooms.get(code);
     const seat = room ? room.slots.findIndex((s) => s.token !== null && s.token === token) : -1;
-    if (!room || seat < 0) throw new UserError('Sitzung nicht mehr gültig.');
+    if (!room || seat < 0) throw new UserError('err.sessionInvalid');
     this.detach(conn);
     const slot = room.slots[seat]!;
     if (slot.conn && slot.conn.id !== conn.id) {
       this.seatOf.delete(slot.conn.id);
-      slot.conn.send({ t: 'error', message: 'In einem anderen Fenster geöffnet.' });
+      slot.conn.send({ t: 'error', message: 'err.otherWindow' });
     }
     slot.conn = conn;
     this.seatOf.set(conn.id, { room, seat });
@@ -255,13 +261,13 @@ export class RoomManager {
 
   private requireSeat(conn: Connection): { room: Room; seat: number } {
     const entry = this.seatOf.get(conn.id);
-    if (!entry) throw new UserError('Du bist in keinem Raum.');
+    if (!entry) throw new UserError('err.notInRoom');
     return entry;
   }
 
   private requireHostLobby(room: Room, seat: number): void {
-    if (seat !== room.hostSeat) throw new UserError('Nur der Gastgeber kann das ändern.');
-    if (room.state) throw new UserError('Das Spiel läuft bereits.');
+    if (seat !== room.hostSeat) throw new UserError('err.hostOnly');
+    if (room.state) throw new UserError('err.running');
   }
 
   private broadcastLobby(room: Room): void {
@@ -284,14 +290,15 @@ export class RoomManager {
 
   private scheduleAi(room: Room): void {
     if (room.aiTimer || !room.state || room.state.winner !== null) return;
-    const current = room.state.players[room.state.current]!;
-    if (current.kind !== 'ai') return;
+    if (aiPlayersToAct(room.state).length === 0) return;
     room.aiTimer = setTimeout(() => {
       room.aiTimer = null;
       if (!this.rooms.has(room.code) || !room.state || room.state.winner !== null) return;
-      if (room.state.players[room.state.current]!.kind !== 'ai') return;
+      const actors = aiPlayersToAct(room.state);
+      if (actors.length === 0) return;
+      const player = actors[room.aiTurn++ % actors.length]!;
       const before = room.state;
-      const result = aiStep(before);
+      const result = aiStep(before, player);
       room.state = result.state;
       this.broadcastGame(room, before, result.events);
       this.scheduleAi(room);
@@ -317,6 +324,7 @@ function lobbyInfo(room: Room): LobbyInfo {
     hostSeat: room.hostSeat,
     mapId: room.mapId,
     fog: room.fog,
+    rules: room.rules,
     seed: room.seed,
     started: room.state !== null,
     slots: room.slots.map((s, seat) => ({

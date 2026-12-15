@@ -33,9 +33,16 @@ docker run -p 8080:8080 tactical-island
 |---|---|
 | Solo | Hauptmenü → *Lokales Spiel*, Platz 1 Mensch, übrige Computer |
 | Hotseat | Mehrere Plätze auf *Mensch*; bei Nebel des Krieges erscheint zwischen den Zügen ein Übergabebildschirm |
+| Kampagne | Hauptmenü → *Kampagne*: 6 Missionen „Die Lichter von Solmara“ mit Briefing |
 | Online | *Raum erstellen*, Code oder Link teilen, Mitspieler treten mit *Beitreten* bei; offene Plätze können auch mit KI besetzt werden |
 
 Ein Zug besteht aus **Bewegungsphase** (bewegen, bauen) und **Angriffsphase** (jede Einheit greift einmal an). Ranger erobern Gebäude, wenn sie bis zum nächsten eigenen Zug darauf stehen. Wer das Hauptquartier verliert, scheidet aus. Die Hilfe im Spiel (`?`) erklärt Steuerung und Einheiten.
+
+**Einstellungen** (lokal und in der Online-Lobby): Spielmodus *nacheinander* oder *alle gleichzeitig*, *alle gegen alle* oder *2er-Teams (Co-op)*, Siegbedingung *Hauptquartier* oder *Flagge erobern*, unendliche Munition, unendlicher Treibstoff, 2–4 Spieler. Musik und Effekte sind im Menü und im Spiel regelbar.
+
+**Sprachen:** Deutsch, Schweizerdeutsch, English, Français, Español, 中文, 日本語 (Auswahl oben rechts im Hauptmenü). Texte liegen in `src/client/i18n/`; `de.ts` definiert die Schlüssel, der Compiler erzwingt Vollständigkeit.
+
+**Logistik:** Angriffe verbrauchen Munition, Bewegung Treibstoff, Flugzeuge verbrauchen zusätzlich pro Zug. Eigene Gebäude und der Versorger füllen auf. Fähre und Kranich transportieren Bodentruppen über Wasser.
 
 ## Architektur
 
@@ -44,8 +51,8 @@ Ein Zug besteht aus **Bewegungsphase** (bewegen, bauen) und **Angriffsphase** (j
 | `src/engine` | Reine, deterministische Spiellogik (Regeln, Karten, KI); ohne DOM- oder Node-Abhängigkeit |
 | `src/shared` | WebSocket-Protokoll mit Laufzeitvalidierung |
 | `src/server` | Node-HTTP-Server + WebSocket (`/ws`), autoritative Räume, KI-Züge serverseitig |
-| `src/client` | Vite-Client: Canvas-Renderer, prozedurale Sprites, UI |
-| `test` | Vitest: Engine, KI, Server/Protokoll |
+| `src/client` | Vite-Client: Canvas-Renderer, prozedurale Sprites, UI, Web-Audio-Musik |
+| `test` | Vitest: Engine, KI, Logistik/Modi, Musik, Server/Protokoll |
 | `scripts/e2e.mjs` | Browser-Smoke-Test (Chrome/Playwright) |
 
 Der Server validiert jede Aktion mit derselben Engine wie der Client und schickt jedem Spieler nur seine Sicht (Nebel des Krieges). Zufall (Schadensstreuung) läuft über einen Seed im Spielzustand; Partien sind reproduzierbar.

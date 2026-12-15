@@ -21,7 +21,8 @@ await new Promise((resolve, reject) => {
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const errors = [];
 async function newPage() {
-  const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
+  // German UI by default; the language switch is tested separately.
+  const page = await browser.newPage({ viewport: { width: 1400, height: 860 }, locale: 'de-DE' });
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
   return page;
@@ -59,7 +60,7 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press(' ');
   await page.keyboard.press(' ');
-  await page.waitForFunction(() => document.querySelector('.hud-top .stat b')?.textContent === '2', null, { timeout: 60_000 });
+  await page.waitForFunction(() => document.querySelector('.hud-top .stat')?.textContent?.startsWith('Runde 2 '), null, { timeout: 60_000 });
   await page.waitForFunction(() => !document.querySelector('.bottom-bar .btn.primary')?.hasAttribute('disabled'), null, { timeout: 60_000 });
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${OUT}/game-round2.png` });
@@ -68,6 +69,73 @@ try {
   await page.waitForTimeout(200);
   await page.screenshot({ path: `${OUT}/help.png` });
   check(await page.locator('.modal h2', { hasText: 'Hilfe' }).isVisible(), 'help dialog opens');
+
+  // Audio: render both soundtracks offline and check they are audible and finite.
+  const levels = await page.evaluate(() => window.__tacticalIslandAudioTest(4));
+  check(Object.values(levels).every((v) => Number.isFinite(v.rms) && v.rms > 0.01 && v.peak < 1), `soundtracks render audible, unclipped audio ${JSON.stringify(levels)}`);
+
+  // Campaign mission 1 starts with a briefing.
+  const camp = await newPage();
+  await camp.goto(BASE);
+  await camp.getByRole('button', { name: 'Starten' }).first().click();
+  await camp.waitForSelector('.modal h2');
+  check((await camp.locator('.modal h2').textContent()).includes('Landung'), 'campaign briefing shown');
+  await camp.screenshot({ path: `${OUT}/campaign-briefing.png` });
+  await camp.getByRole('button', { name: /Los geht/ }).click();
+  await camp.close();
+
+  // Simultaneous local game: AI acts while it is our phase.
+  const sim = await newPage();
+  await sim.goto(BASE);
+  await sim.getByLabel('Spielmodus').first().selectOption('simultaneous');
+  await sim.getByRole('button', { name: 'Spiel starten' }).click();
+  await sim.waitForSelector('canvas.board');
+  await sim.waitForFunction(() => document.querySelector('.hud-top')?.textContent?.includes('Alle gleichzeitig'));
+  await sim.keyboard.press(' ');
+  // Our move phase is done; the attack phase starts once the AI is ready too.
+  await sim.waitForFunction(() => document.querySelector('.phases .on')?.textContent?.includes('Angriff')
+    && !document.querySelector('.bottom-bar .btn.primary')?.hasAttribute('disabled'), null, { timeout: 60_000 });
+  await sim.keyboard.press(' ');
+  await sim.waitForFunction(() => document.querySelector('.hud-top .stat')?.textContent?.startsWith('Runde 2 '), null, { timeout: 60_000 });
+  await sim.waitForTimeout(800);
+  await sim.screenshot({ path: `${OUT}/simultaneous.png` });
+  check(true, 'simultaneous mode reached round 2');
+  await sim.close();
+
+  // Game modes: four players in teams of two, capture the flag.
+  const modes = await newPage();
+  await modes.goto(BASE);
+  await modes.getByLabel('Anzahl Spieler').first().selectOption('4');
+  await modes.getByLabel('Allianzen').first().selectOption('teams');
+  await modes.getByLabel('Siegbedingung').first().selectOption('flag');
+  check(await modes.getByText('Team A: Plätze 1 und 2').first().isVisible(), 'teams hint shown in setup');
+  await modes.getByRole('button', { name: 'Spiel starten' }).click();
+  await modes.waitForSelector('canvas.board');
+  await modes.waitForFunction(() => document.querySelector('.hud-top')?.textContent?.includes('Team A'));
+  await modes.waitForTimeout(600);
+  await modes.screenshot({ path: `${OUT}/teams-flag.png` });
+  check(true, 'teams + capture-the-flag game started');
+  await modes.close();
+
+  // Languages: switch through all of them, then check the choice survives a reload.
+  const lang = await newPage();
+  await lang.goto(BASE);
+  const titles = [['en', 'Local game'], ['fr', 'Partie locale'], ['es', 'Partida local'], ['zh', '本地游戏'],
+    ['ja', 'ローカル対戦'], ['gsw', 'Lokals Spiil'], ['de', 'Lokales Spiel']];
+  let switched = 0;
+  for (const [code, title] of titles) {
+    await lang.locator('.lang-select').selectOption(code);
+    await lang.getByRole('heading', { name: title }).waitFor({ timeout: 10_000 });
+    if ((await lang.evaluate(() => document.documentElement.lang)) === code) switched++;
+  }
+  check(switched === titles.length, `all ${titles.length} languages switch the menu`);
+  await lang.locator('.lang-select').selectOption('ja');
+  await lang.getByRole('heading', { name: 'ローカル対戦' }).waitFor();
+  await lang.reload();
+  await lang.getByRole('heading', { name: 'ローカル対戦' }).waitFor({ timeout: 10_000 });
+  await lang.screenshot({ path: `${OUT}/menu-ja.png` });
+  check(true, 'language choice survives a reload');
+  await lang.close();
 
   // Online: host + guest.
   const host = await newPage();

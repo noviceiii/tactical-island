@@ -36,6 +36,7 @@ function setupTwoHumans(): { host: FakeConn; guest: FakeConn; code: string } {
 
 describe('protocol validation', () => {
   it('accepts valid and rejects malformed messages', () => {
+    expect(parseClientMessage('{"t":"setOptions","mapId":"x","fog":true,"players":2,"rules":{"turnMode":"now","infiniteAmmo":true,"infiniteFuel":true}}')).toBeNull();
     expect(parseClientMessage('{"t":"create","name":"Oli","players":3}')).toEqual({ t: 'create', name: 'Oli', players: 3 });
     expect(parseClientMessage('{"t":"create","name":"Oli","players":9}')).toBeNull();
     expect(parseClientMessage('not json')).toBeNull();
@@ -61,7 +62,7 @@ describe('rooms', () => {
     expect(guest.last('welcome')!.seat).toBe(1);
     expect(host.last('lobby')!.lobby.slots[1]).toMatchObject({ kind: 'human', name: 'Gast', connected: true });
     manager.handle(guest, { t: 'start' });
-    expect(guest.last('error')!.message).toMatch(/Gastgeber/);
+    expect(guest.last('error')!.message).toBe('err.hostOnly');
   });
 
   it('refuses to start with open seats and rejects unknown rooms', () => {
@@ -70,10 +71,10 @@ describe('rooms', () => {
     manager.handle(host, { t: 'create', name: 'Host', players: 2 });
     manager.handle(host, { t: 'setSlot', seat: 1, kind: 'open', aiLevel: 'easy' });
     manager.handle(host, { t: 'start' });
-    expect(host.last('error')!.message).toMatch(/besetzt/);
+    expect(host.last('error')!.message).toBe('err.seatsOpen');
     const other = new FakeConn();
     manager.handle(other, { t: 'join', code: 'ZZZZZZ', name: 'X' });
-    expect(other.last('error')!.message).toMatch(/nicht gefunden/);
+    expect(other.last('error')!.message).toBe('err.roomNotFound');
   });
 
   it('runs a game: validates turns and sends each seat its own view', () => {
@@ -88,7 +89,7 @@ describe('rooms', () => {
     // Fog: the views are subsets of the real unit list.
     expect(hostGame.view.units.length).toBeLessThan(truth.units.length);
     manager.handle(guest, { t: 'action', action: { type: 'endPhase' } });
-    expect(guest.last('error')!.message).toMatch(/nicht am Zug/);
+    expect(guest.last('error')!.message).toBe('err.notYourTurn');
     manager.handle(host, { t: 'action', action: { type: 'endPhase' } });
     manager.handle(host, { t: 'action', action: { type: 'endPhase' } });
     expect(manager.getState(code)!.current).toBe(1);
@@ -99,7 +100,7 @@ describe('rooms', () => {
     manager = new RoomManager({ aiDelay: 0 });
     const host = new FakeConn();
     manager.handle(host, { t: 'create', name: 'Host', players: 3 });
-    manager.handle(host, { t: 'setOptions', mapId: 'random', fog: true, players: 3 });
+    manager.handle(host, { t: 'setOptions', mapId: 'random', fog: true, players: 3, rules: { turnMode: 'sequential', infiniteAmmo: false, infiniteFuel: false, alliance: 'ffa', objective: 'hq' } });
     manager.handle(host, { t: 'start' });
     const code = host.last('welcome')!.code;
     manager.handle(host, { t: 'action', action: { type: 'endPhase' } });
@@ -108,6 +109,22 @@ describe('rooms', () => {
     const s = manager.getState(code)!;
     expect(s.current).toBe(0);
     expect(s.round).toBe(2);
+  });
+
+  it('supports simultaneous mode with AI acting alongside the human', async () => {
+    manager = new RoomManager({ aiDelay: 0 });
+    const host = new FakeConn();
+    manager.handle(host, { t: 'create', name: 'Host', players: 2 });
+    manager.handle(host, { t: 'setOptions', mapId: 'twin-reef', fog: true, players: 2, rules: { turnMode: 'simultaneous', infiniteAmmo: true, infiniteFuel: true, alliance: 'ffa', objective: 'hq' } });
+    expect(host.last('lobby')!.lobby.rules).toEqual({ turnMode: 'simultaneous', infiniteAmmo: true, infiniteFuel: true, alliance: 'ffa', objective: 'hq' });
+    manager.handle(host, { t: 'start' });
+    const code = host.last('welcome')!.code;
+    for (let i = 0; i < 400 && !manager.getState(code)!.players[1]!.ready; i++) await tick(1);
+    const s = manager.getState(code)!;
+    expect(s.players[1]!.ready).toBe(true);
+    expect(s.phase).toBe('move');
+    manager.handle(host, { t: 'action', action: { type: 'endPhase' } });
+    expect(manager.getState(code)!.phase).toBe('attack');
   });
 
   it('lets a player resume with the token after disconnecting', () => {
