@@ -221,9 +221,13 @@ function showMenu(): void {
   const campaignCard = el('section', { class: 'card' },
     el('h2', {}, t('campaign.heading', { title: t('campaign.title') })),
     el('p', { class: 'lead' }, t('campaign.lead', { done: done.size, total: MISSIONS.length })),
+    el('div', { class: 'slot tutorial-slot', style: 'grid-template-columns:14px 1fr auto' },
+      el('span', { class: 'dot', style: 'background:#49c6b6' }),
+      el('span', { class: 'name', title: t('tut.menuLead') }, t('tut.menuTitle')),
+      el('button', { class: `btn small ${done.size === 0 ? 'primary' : ''}`, onclick: () => startTutorial() }, t('tut.start'))),
     el('div', { class: 'slots' }, ...MISSIONS.map((m, i) => {
       const unlocked = isUnlocked(i, done);
-      const btn = el('button', { class: `btn small ${unlocked && !done.has(m.id) ? 'primary' : ''}`, onclick: () => startMission(m) },
+      const btn = el('button', { class: `btn small ${unlocked && !done.has(m.id) && done.size > 0 ? 'primary' : ''}`, onclick: () => startMission(m) },
         done.has(m.id) ? t('campaign.replay') : t('campaign.start'));
       btn.disabled = !unlocked;
       return el('div', { class: 'slot', style: 'grid-template-columns:14px 1fr auto' },
@@ -234,7 +238,7 @@ function showMenu(): void {
   const audioCard = el('section', { class: 'card' },
     el('h2', {}, t('audio.title')),
     el('p', { class: 'lead' }, t('audio.lead')),
-    audioControls(),
+    audioControls(true),
   );
 
   const screen = el('div', { class: 'screen' },
@@ -243,7 +247,7 @@ function showMenu(): void {
     footer(),
   );
   app.replaceChildren(screen);
-  audio.music('menu');
+  audio.scene('menu');
   if (roomFromUrl) codeInput.focus();
 }
 
@@ -273,6 +277,20 @@ function startMission(m: Mission): void {
       return next ? { label: t('campaign.next'), run: () => startMission(next) } : null;
     },
   });
+  session.start();
+}
+
+/** Guided tutorial: a real game on a small map against a gentle opponent. */
+function startTutorial(): void {
+  const players: PlayerSetup[] = [
+    { name: playerName() || t('campaign.commander'), kind: 'human', startEnergy: 900 },
+    { name: t('tut.opponent'), kind: 'ai', aiLevel: 'easy', startEnergy: 200 },
+  ];
+  const session = new LocalSession({
+    mapId: 'twin-reef', players, fog: false, seed: 11, turnLimit: 60,
+    rules: { ...DEFAULT_RULES, turnMode: 'sequential', alliance: 'ffa', objective: 'hq' },
+  });
+  startGame(session, { onExit: () => showMenu(), tutorial: true });
   session.start();
 }
 

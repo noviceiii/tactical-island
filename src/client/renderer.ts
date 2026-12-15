@@ -52,6 +52,8 @@ export class Renderer {
   camera = { x: 0, y: 0, zoom: 1 };
   overlays: Overlays = { reach: new Set(), targets: new Set(), path: [], hover: null, selected: null, production: new Set() };
   onFrame: (() => void) | null = null;
+  /** Screen width on the left covered by a panel (tutorial coach); the camera keeps the map clear of it. */
+  insetLeft = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -118,10 +120,10 @@ export class Renderer {
   clampCamera(): void {
     const { w, h } = this.worldSize();
     const margin = 120;
-    const clamp = (v: number, size: number, view: number): number =>
-      size + 2 * margin < view ? (size - view) / 2 : Math.min(Math.max(v, -margin), size - view + margin);
-    this.camera.x = clamp(this.camera.x, w, this.viewW);
-    this.camera.y = clamp(this.camera.y, h, this.viewH);
+    const clamp = (v: number, size: number, view: number, inset: number): number =>
+      size + 2 * margin + inset < view ? (size - view - inset) / 2 : Math.min(Math.max(v, -margin - inset), size - view + margin);
+    this.camera.x = clamp(this.camera.x, w, this.viewW, this.insetLeft);
+    this.camera.y = clamp(this.camera.y, h, this.viewH, 0);
   }
 
   pan(dx: number, dy: number): void {
@@ -146,7 +148,7 @@ export class Renderer {
 
   centerOn(c: Coord): void {
     const { px, py } = hexToPixel(c, this.hexR);
-    this.camera.x = px - this.viewW / 2;
+    this.camera.x = px - (this.viewW + this.insetLeft) / 2;
     this.camera.y = py - this.viewH / 2;
     this.clampCamera();
     this.invalidate();
@@ -158,7 +160,7 @@ export class Renderer {
     const sx = px - this.camera.x;
     const sy = py - this.camera.y;
     const m = 80;
-    if (sx < m || sy < m || sx > this.viewW - m || sy > this.viewH - m) this.centerOn(c);
+    if (sx < m + this.insetLeft || sy < m || sx > this.viewW - m || sy > this.viewH - m) this.centerOn(c);
   }
 
   private focusStart(): void {

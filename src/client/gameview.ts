@@ -13,9 +13,11 @@ import type { GameEvent, GameState, Unit } from '../engine/types.js';
 import { Renderer } from './renderer.js';
 import type { GameUpdate, Session } from './session.js';
 import { drawBearPortrait, drawUnitIcon, factionColor } from './sprites.js';
-import { audio } from './audio.js';
+import { audio, type Scene } from './audio.js';
 import { t, tr, type MessageKey } from './i18n/index.js';
 import { el, toast } from './ui.js';
+import { TutorialCoach, type TutorialSignal } from './tutorial.js';
+import { TRACKS, TRACK_ORDER } from './music.js';
 
 export interface GameViewOptions {
   onExit: () => void;
@@ -23,6 +25,8 @@ export interface GameViewOptions {
   onGameOver?: (won: boolean) => { label: string; run: () => void } | null;
   /** Text shown in a dialog when the game starts (campaign briefing). */
   intro?: { title: string; text: string; tip?: string };
+  /** Shows the guided tutorial coach. */
+  tutorial?: boolean;
 }
 
 export class GameView {
@@ -30,6 +34,7 @@ export class GameView {
   private readonly renderer: Renderer;
   private readonly side = el('div', { class: 'side', 'aria-live': 'polite' });
   private readonly sideTab = el('div', { class: 'side-tab' });
+  private coach: TutorialCoach | null = null;
   private readonly hudTop = el('div', { class: 'hud-top' });
   private readonly logBox = el('div', { class: 'log-lines' }, el('div', { class: 'muted' }, t('log.waiting')));
   private readonly minimap = el('canvas', { class: 'minimap', 'aria-label': t('game.minimap') });
@@ -62,6 +67,9 @@ export class GameView {
     this.endBtn.addEventListener('click', () => this.endPhase());
     this.nextBtn.addEventListener('click', () => this.selectNext());
     const helpBtn = el('button', { class: 'btn small', title: t('game.helpTitle'), onclick: () => this.showHelp() }, '?');
+    const resignBtn = el('button', {
+      class: 'btn small resign', title: t('gm.resignTitle'), 'aria-label': t('gm.resign'), onclick: () => this.confirmResign(),
+    }, '🏳');
     const menuBtn = el('button', { class: 'btn small', title: t('game.menu'), onclick: () => this.showMenu() }, `☰ ${t('game.menu')}`);
     const zoomIn = el('button', { class: 'btn small', title: t('game.zoomIn'), onclick: () => this.zoom(1.2) }, '+');
     const zoomOut = el('button', { class: 'btn small', title: t('game.zoomOut'), onclick: () => this.zoom(1 / 1.2) }, '−');
@@ -69,13 +77,24 @@ export class GameView {
     this.root.append(
       canvas,
       this.hudTop,
-      el('div', { class: 'hud-menu' }, zoomOut, zoomIn, helpBtn, menuBtn),
+      el('div', { class: 'hud-menu' }, zoomOut, zoomIn, helpBtn, resignBtn, menuBtn),
       el('div', { class: 'side-wrap' }, this.sideTab, el('span', { class: 'clip', 'aria-hidden': 'true' }), this.side),
       el('div', { class: 'bottom-bar' }, this.nextBtn, this.endBtn),
       this.radar,
       el('div', { class: 'log', 'aria-label': t('game.log') }, el('h4', {}, t('log.title')), this.logBox),
       this.banner,
     );
+    if (opts.tutorial) {
+      // Keep the start area visible beside the coach on wide screens.
+      if (window.innerWidth > 820) this.renderer.insetLeft = 370;
+      this.coach = new TutorialCoach(() => {
+        this.coach = null;
+        this.renderer.insetLeft = 0;
+        this.renderer.clampCamera();
+        this.renderer.invalidate();
+      });
+      this.root.append(this.coach.root);
+    }
 
     this.bindInput(canvas);
     session.onUpdate = (u) => this.update(u);
@@ -91,7 +110,7 @@ export class GameView {
   mount(parent: HTMLElement): void {
     parent.replaceChildren(this.root);
     this.renderer.resize();
-    audio.music('battle');
+    audio.scene('battle');
     const intro = this.opts.intro;
     if (intro) {
       this.openModal(el('div', { class: 'modal stack' },
@@ -159,6 +178,10 @@ export class GameView {
     while (this.logBox.childElementCount > 80) this.logBox.lastElementChild?.remove();
   }
 
+  private coachSignal(s: TutorialSignal): void {
+    this.coach?.signal(s);
+  }
+
   private who(player: number): string {
     return `<b style="color:${factionColor(player)}">${escapeHtml(this.name(player))}</b>`;
   }
@@ -170,6 +193,7 @@ export class GameView {
       switch (e.type) {
         case 'moved': {
           delay = this.renderer.animateMove(e.unitId, e.path);
+          if (e.owner === this.viewer) this.coachSignal('move');
           audio.sfx(e.loadedInto ? 'load' : 'move');
           if (e.loadedInto) this.log(t('log.loaded', { who: this.who(e.owner) }));
           if (e.owner !== this.viewer) this.renderer.ensureVisible(e.path[e.path.length - 1]!);
@@ -214,11 +238,15 @@ export class GameView {
             );
           }
           if (attacker && attacker.owner !== this.viewer) this.renderer.ensureVisible(e.to);
+          if (attacker && attacker.owner === this.viewer) this.coachSignal('attack');
           break;
         }
         case 'produced':
           this.renderer.effect('text', e.at, { text: t('fx.new'), color: '#7cf2e6' });
-          if (e.owner === this.viewer) audio.sfx('produce');
+          if (e.owner === this.viewer) {
+            audio.sfx('produce');
+            this.coachSignal('build');
+          }
           this.log(t('log.produced', { who: this.who(e.owner), unit: unitName(e.unitType) }));
           break;
         case 'captured':
@@ -240,11 +268,17 @@ export class GameView {
           }
           this.showBanner(t('banner.round', { round: e.round, name: this.name(e.player) }), e.player);
           this.log(t('log.round', { round: e.round, who: this.who(e.player) }));
-          if (e.player === this.viewer) audio.sfx('turn');
+          if (e.player === this.viewer) {
+            audio.sfx('turn');
+            if (e.round > 1) this.coachSignal('newTurn');
+          }
           if (e.player === this.viewer && this.selectedId === null) this.renderer.invalidate();
           break;
         case 'phase':
-          if (e.phase === 'attack' && (e.player === this.viewer || e.player < 0)) this.showBanner(t('banner.attack'), this.actor());
+          if (e.phase === 'attack' && (e.player === this.viewer || e.player < 0)) {
+            this.showBanner(t('banner.attack'), this.actor());
+            this.coachSignal('attackPhase');
+          }
           break;
         case 'eliminated':
           this.log(t('log.eliminated', { who: this.who(e.player) }));
@@ -514,6 +548,7 @@ export class GameView {
           break;
         case 'm': case 'M': this.radar.classList.toggle('hidden'); break;
         case '?': case 'h': case 'H': this.showHelp(); break;
+        case 'g': case 'G': this.confirmResign(); break;
         case '+': case '=': this.zoom(1.2); break;
         case '-': case '_': this.zoom(1 / 1.2); break;
         case 'ArrowLeft': case 'a': case 'A': this.renderer.pan(step, 0); break;
@@ -561,6 +596,7 @@ export class GameView {
           this.renderHud();
         },
       }, audio.settings.muted ? '🔇' : '🔊'),
+      nextTrackButton(true),
     );
     const mine = this.myTurn();
     const ready = mine ? readyUnits(v, me).length : 0;
@@ -582,11 +618,13 @@ export class GameView {
     if (!v) return;
     const parts: Node[] = [];
     if (this.productionAt) {
+      this.coachSignal('factory');
       parts.push(this.productionPanel(this.productionAt));
     } else {
       const unit = this.selectedId !== null ? unitById(v, this.selectedId) : undefined;
       const focus = unit ?? (this.hover ? unitAt(v, this.hover) : undefined);
       if (focus) parts.push(this.unitPanel(focus));
+      if (unit && unit.owner === this.viewer) this.coachSignal('select');
       // Attack forecast when hovering a target.
       if (unit && this.hover && this.renderer.overlays.targets.has(tileIndex(v.map, this.hover))) {
         const target = unitAt(v, this.hover);
@@ -779,21 +817,36 @@ export class GameView {
 
   private showMenu(): void {
     const v = this.view;
-    const canResign = !!v && v.winner === null && this.viewer !== null && v.players[this.viewer]?.alive;
     this.openModal(el('div', { class: 'modal stack' },
       el('h2', {}, t('game.menu')),
       el('button', { class: 'btn', onclick: () => this.closeModal() }, t('gm.continue')),
       el('button', { class: 'btn', onclick: () => this.showHelp() }, t('gm.help')),
       audioControls(),
-      canResign ? el('button', {
-        class: 'btn danger',
-        onclick: () => {
-          this.closeModal();
-          this.session.send({ type: 'resign' });
-        },
-      }, t('gm.resign')) : null,
+      this.canResign() ? el('button', { class: 'btn danger', onclick: () => this.confirmResign() }, t('gm.resign')) : null,
       el('button', { class: 'btn', onclick: () => this.opts.onExit() }, this.session.online ? t('gm.leaveOnline') : t('common.mainMenu')),
     ));
+  }
+
+  private canResign(): boolean {
+    const v = this.view;
+    return !!v && v.winner === null && this.viewer !== null && !!v.players[this.viewer]?.alive;
+  }
+
+  /** Surrender cannot be undone, so it always asks first. */
+  private confirmResign(): void {
+    if (!this.canResign()) return;
+    this.openModal(el('div', { class: 'modal stack' },
+      el('h2', {}, t('gm.resignConfirm')),
+      el('p', {}, t('gm.resignText')),
+      el('div', { class: 'row' },
+        el('button', { class: 'btn', onclick: () => this.closeModal() }, t('gm.resignCancel')),
+        el('button', {
+          class: 'btn danger',
+          onclick: () => {
+            this.closeModal();
+            this.session.send({ type: 'resign' });
+          },
+        }, `🏳 ${t('gm.resign')}`))));
   }
 
   private showHelp(): void {
@@ -816,6 +869,7 @@ export class GameView {
         el('span', {}, el('kbd', {}, t('hud.space'))), el('span', {}, t('help.endPhase')),
         el('span', {}, el('kbd', {}, 'N')), el('span', {}, t('help.nextUnit')),
         el('span', {}, el('kbd', {}, 'M')), el('span', {}, t('help.minimap')),
+        el('span', {}, el('kbd', {}, 'G')), el('span', {}, t('gm.resignTitle')),
       ),
       el('h3', {}, t('help.units')),
       el('div', { class: 'help-grid' }, ...unitRows),
@@ -919,7 +973,7 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 }
 
-function audioControls(): HTMLElement {
+function audioControls(chooseTracks = false): HTMLElement {
   const slider = (label: string, key: 'music' | 'sfx'): HTMLElement => {
     const input = el('input', { type: 'range', min: '0', max: '1', step: '0.05', 'aria-label': label });
     input.value = String(audio.settings[key]);
@@ -935,8 +989,61 @@ function audioControls(): HTMLElement {
     audio.unlock();
     audio.update({ muted: mute.checked });
   });
+  const title = el('span', { class: 'track-title' });
+  const showTitle = (): void => {
+    title.textContent = t('audio.nowPlaying', { title: audio.trackTitle ?? '–' });
+  };
+  showTitle();
+  onTrackChange(title, showTitle);
+  const trackSelect = (label: string, kind: Scene): HTMLElement => {
+    const select = el('select', { 'aria-label': label, class: `track-select-${kind}` },
+      ...TRACK_ORDER.map((id) => el('option', { value: id }, TRACKS[id]!.title)));
+    select.value = kind === 'menu' ? audio.settings.menuTrack : audio.settings.battleTrack;
+    select.addEventListener('change', () => audio.chooseTrack(kind, select.value));
+    return el('label', { class: 'row', style: 'justify-content:space-between' }, label, select);
+  };
   return el('div', { class: 'stack', style: 'gap:.35rem' },
+    chooseTracks ? trackSelect(t('audio.menuTrack'), 'menu') : null,
+    chooseTracks ? trackSelect(t('audio.battleTrack'), 'battle') : null,
+    playModeSelect(),
+    el('div', { class: 'row', style: 'justify-content:space-between' }, title, nextTrackButton(false)),
     slider(t('audio.music'), 'music'), slider(t('audio.sfx'), 'sfx'), el('label', { class: 'row' }, mute, t('audio.muteAll')));
+}
+
+/** Chooses between looping one soundtrack and playing the whole playlist. */
+function playModeSelect(): HTMLElement {
+  const select = el('select', { 'aria-label': t('audio.playMode'), class: 'play-mode' },
+    el('option', { value: 'repeat' }, t('audio.repeat')),
+    el('option', { value: 'sequence' }, t('audio.sequence')));
+  select.value = audio.settings.playMode;
+  select.addEventListener('change', () => audio.update({ playMode: select.value === 'sequence' ? 'sequence' : 'repeat' }));
+  return el('label', { class: 'row', style: 'justify-content:space-between' }, t('audio.playMode'), select);
+}
+
+/** Runs fn on every soundtrack change while node stays in the document. */
+function onTrackChange(node: Node, fn: () => void): void {
+  const listener = (): void => {
+    if (!node.isConnected) {
+      audio.trackListeners.delete(listener);
+      return;
+    }
+    fn();
+  };
+  audio.trackListeners.add(listener);
+}
+
+/** Button that skips to the next soundtrack; compact form shows only the icon. */
+function nextTrackButton(compact: boolean): HTMLButtonElement {
+  const btn = el('button', {
+    class: 'btn small next-track', 'aria-label': t('audio.next'),
+    onclick: () => audio.nextTrack(),
+  }, compact ? '⏭' : `⏭ ${t('audio.next')}`);
+  const update = (): void => {
+    btn.title = t('audio.nowPlaying', { title: audio.trackTitle ?? '–' });
+  };
+  update();
+  onTrackChange(btn, update);
+  return btn;
 }
 
 export { audioControls };

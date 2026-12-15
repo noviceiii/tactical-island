@@ -77,12 +77,55 @@ try {
   // Campaign mission 1 starts with a briefing.
   const camp = await newPage();
   await camp.goto(BASE);
-  await camp.getByRole('button', { name: 'Starten' }).first().click();
+  await camp.getByRole('button', { name: 'Starten', exact: true }).first().click();
   await camp.waitForSelector('.modal h2');
   check((await camp.locator('.modal h2').textContent()).includes('Landung'), 'campaign briefing shown');
   await camp.screenshot({ path: `${OUT}/campaign-briefing.png` });
   await camp.getByRole('button', { name: /Los geht/ }).click();
   await camp.close();
+
+  // Music: the next-track button walks through the playlist.
+  const mus = await newPage();
+  await mus.goto(BASE);
+  const before = await mus.locator('.track-title').textContent();
+  await mus.getByRole('button', { name: 'Nächstes Stück' }).click();
+  const after = await mus.locator('.track-title').textContent();
+  check(before === 'Läuft: Brandung' && after === 'Läuft: Stahlflut', `next-track button switches music (${before} → ${after})`);
+
+  await mus.getByLabel('Startmusik').selectOption('copper');
+  await mus.getByLabel('Wiedergabe').selectOption('sequence');
+  await mus.reload();
+  check(await mus.locator('.track-title').textContent() === 'Läuft: Kupferkante'
+    && await mus.getByLabel('Wiedergabe').inputValue() === 'sequence', 'start music and playback mode are chosen and kept');
+
+  // Tutorial: coach walks through units and buildings, practical steps react to play.
+  await mus.getByRole('button', { name: 'Lehrgang starten' }).click();
+  await mus.waitForSelector('.coach');
+  check((await mus.locator('.coach h3').textContent()).includes('Willkommen'), 'tutorial coach opens');
+  await mus.locator('.coach').getByRole('button', { name: 'Weiter' }).click();
+  await mus.keyboard.press('n');
+  await mus.waitForFunction(() => document.querySelector('.coach h3')?.textContent === 'Die Geheimakte');
+  check(true, 'tutorial advances when a unit is selected');
+  await mus.screenshot({ path: `${OUT}/tutorial-dossier.png` });
+  await mus.locator('.coach').getByRole('button', { name: 'Weiter' }).click();
+  await mus.locator('.coach').getByRole('button', { name: 'Schritt überspringen' }).click();
+  check(await mus.locator('.coach .coach-item').count() === 13, 'tutorial lists all 13 unit types');
+  await mus.screenshot({ path: `${OUT}/tutorial-units.png` });
+  await mus.locator('.coach').getByRole('button', { name: 'Weiter' }).click();
+  check(await mus.locator('.coach .coach-item').count() === 5, 'tutorial explains all 5 building types');
+  await mus.screenshot({ path: `${OUT}/tutorial-buildings.png` });
+  // Surrender: G asks for confirmation, then ends the game.
+  await mus.keyboard.press('g');
+  await mus.waitForSelector('.modal h2');
+  check((await mus.locator('.modal h2').textContent()) === 'Wirklich aufgeben?', 'surrender asks for confirmation');
+  await mus.locator('.modal').getByRole('button', { name: 'Weiterkämpfen' }).click();
+  check(await mus.locator('.modal').count() === 0, 'surrender can be cancelled');
+  await mus.locator('.hud-menu .resign').click();
+  await mus.locator('.modal').getByRole('button', { name: /Aufgeben/ }).click();
+  await mus.waitForFunction(() => document.querySelector('.modal h2')?.textContent?.includes('gewinnt'), null, { timeout: 10_000 });
+  check(true, 'surrender button ends the game');
+  await mus.screenshot({ path: `${OUT}/surrender.png` });
+  await mus.close();
 
   // Simultaneous local game: AI acts while it is our phase.
   const sim = await newPage();
