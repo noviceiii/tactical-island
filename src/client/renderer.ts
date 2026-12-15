@@ -3,7 +3,7 @@
 import { MAX_HP, UNITS, veteranLevel } from '../engine/data.js';
 import { hexToPixel, neighbours, pixelToHex, type Coord } from '../engine/hex.js';
 import { inBounds, tileAt } from '../engine/maps.js';
-import { canAct, indexToCoord, lowOnSupplies, tileIndex } from '../engine/rules.js';
+import { canAct, capturable, indexToCoord, lowOnSupplies, tileIndex, unitById } from '../engine/rules.js';
 import type { GameState, Unit } from '../engine/types.js';
 import { MINIMAP_COLORS, SPRITE_R, SpriteCache, factionColor, hexPath } from './sprites.js';
 
@@ -414,7 +414,7 @@ export class Renderer {
         ctx.lineTo(cx + r * 0.12, cy);
         ctx.stroke();
       }
-      if (u.capturing || (def.canCapture && tileAt(map, u)?.building && tileAt(map, u)!.building!.owner !== u.owner)) {
+      if (u.capturing || (def.canCapture && capturable(s, u.owner, tileAt(map, u)?.building))) {
         ctx.fillStyle = factionColor(u.owner);
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 1.5;
@@ -429,6 +429,33 @@ export class Renderer {
         ctx.closePath();
         ctx.fill();
       }
+    }
+
+    // Capture-the-flag banners: at home on the HQ, or above the carrier.
+    for (const f of s.flags) {
+      const carrier = f.carrier === null ? undefined : unitById(s, f.carrier);
+      if (f.carrier !== null && !carrier) continue;
+      const { px, py } = carrier ? this.unitPos(carrier, now) : hexToPixel(f.home, r);
+      const wave = reducedMotion() ? 0 : Math.sin(now / 250 + f.owner) * r * 0.05;
+      const x = px - r * 0.05;
+      const top = py - r * (carrier ? 1.25 : 0.95);
+      ctx.strokeStyle = '#f4f7fb';
+      ctx.lineWidth = Math.max(2, r * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, top + r * 0.75);
+      ctx.stroke();
+      ctx.fillStyle = factionColor(f.owner);
+      ctx.strokeStyle = '#0b1420';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.quadraticCurveTo(x + r * 0.3, top + wave, x + r * 0.6, top + r * 0.12);
+      ctx.lineTo(x + r * 0.6, top + r * 0.12);
+      ctx.quadraticCurveTo(x + r * 0.3, top + r * 0.4 + wave, x, top + r * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Attack targets pulse.

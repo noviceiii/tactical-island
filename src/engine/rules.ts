@@ -706,8 +706,8 @@ function fail(state: GameState, error: string): ActionResult {
 }
 
 export function applyAction(input: GameState, player: number, action: Action): ActionResult {
-  if (input.winner !== null) return fail(input, 'Das Spiel ist beendet.');
-  if (!input.players[player]?.alive) return fail(input, 'Ungültiger Spieler.');
+  if (input.winner !== null) return fail(input, 'err.gameOver');
+  if (!input.players[player]?.alive) return fail(input, 'err.badPlayer');
 
   const state = structuredClone(input);
   const actor = state.players[player]!;
@@ -727,7 +727,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
   }
 
   if (!canAct(state, player)) {
-    return fail(input, simultaneous ? 'Du hast diese Phase bereits beendet.' : 'Du bist nicht am Zug.');
+    return fail(input, simultaneous ? 'err.alreadyReady' : 'err.notYourTurn');
   }
 
   switch (action.type) {
@@ -746,11 +746,11 @@ export function applyAction(input: GameState, player: number, action: Action): A
       break;
     }
     case 'move': {
-      if (state.phase !== 'move') return fail(input, 'Bewegen ist nur in der Bewegungsphase möglich.');
+      if (state.phase !== 'move') return fail(input, 'err.moveOnlyInMove');
       const unit = state.units.find((u) => u.id === action.unitId);
-      if (!unit || unit.owner !== player) return fail(input, 'Einheit nicht gefunden.');
-      if (unit.moved) return fail(input, 'Die Einheit hat sich bereits bewegt.');
-      if (!inBounds(state.map, action.to)) return fail(input, 'Ziel ausserhalb der Karte.');
+      if (!unit || unit.owner !== player) return fail(input, 'err.unitNotFound');
+      if (unit.moved) return fail(input, 'err.alreadyMoved');
+      if (!inBounds(state.map, action.to)) return fail(input, 'err.outOfMap');
       // Plan the path on the player's own view, then execute it against the real state.
       const view = viewFor(state, player);
       const viewUnit = view.units.find((u) => u.id === unit.id)!;
@@ -758,7 +758,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
       const targetIndex = tileIndex(state.map, action.to);
       const node = nodes.get(targetIndex);
       if (!node || !node.canStop || targetIndex === tileIndex(state.map, unit)) {
-        return fail(input, maxMove(state, unit) > 0 ? 'Ziel nicht erreichbar.' : 'Kein Treibstoff.');
+        return fail(input, maxMove(state, unit) > 0 ? 'err.unreachable' : 'err.noFuel');
       }
       const planned = pathTo(state.map, nodes, targetIndex);
       const path: Coord[] = [planned[0]!];
@@ -812,16 +812,16 @@ export function applyAction(input: GameState, player: number, action: Action): A
       break;
     }
     case 'unload': {
-      if (state.phase !== 'move') return fail(input, 'Entladen ist nur in der Bewegungsphase möglich.');
+      if (state.phase !== 'move') return fail(input, 'err.unloadOnlyInMove');
       const transport = state.units.find((u) => u.id === action.transportId);
-      if (!transport || transport.owner !== player || !transport.cargo) return fail(input, 'Transporter nicht gefunden.');
+      if (!transport || transport.owner !== player || !transport.cargo) return fail(input, 'err.transportNotFound');
       const passenger = transport.cargo.find((c) => c.id === action.unitId);
-      if (!passenger) return fail(input, 'Einheit ist nicht an Bord.');
-      if (passenger.moved) return fail(input, 'Die Einheit wurde in diesem Zug verladen.');
-      if (!inBounds(state.map, action.to) || distance(transport, action.to) !== 1) return fail(input, 'Ziel muss angrenzen.');
-      if (unitAt(state, action.to)) return fail(input, 'Das Feld ist besetzt.');
+      if (!passenger) return fail(input, 'err.notAboard');
+      if (passenger.moved) return fail(input, 'err.loadedThisTurn');
+      if (!inBounds(state.map, action.to) || distance(transport, action.to) !== 1) return fail(input, 'err.mustBeAdjacent');
+      if (unitAt(state, action.to)) return fail(input, 'err.tileOccupied');
       if (moveCost(tileAt(state.map, action.to)!, UNITS[passenger.type]) === BLOCKED) {
-        return fail(input, 'Die Einheit kann dort nicht abgesetzt werden.');
+        return fail(input, 'err.cannotUnloadThere');
       }
       transport.cargo = transport.cargo.filter((c) => c.id !== passenger.id);
       passenger.x = action.to.x;
@@ -837,21 +837,21 @@ export function applyAction(input: GameState, player: number, action: Action): A
       break;
     }
     case 'attack': {
-      if (state.phase !== 'attack') return fail(input, 'Angreifen ist nur in der Angriffsphase möglich.');
+      if (state.phase !== 'attack') return fail(input, 'err.attackOnlyInAttack');
       const unit = state.units.find((u) => u.id === action.unitId);
-      if (!unit || unit.owner !== player) return fail(input, 'Einheit nicht gefunden.');
+      if (!unit || unit.owner !== player) return fail(input, 'err.unitNotFound');
       const def = UNITS[unit.type];
-      if (unit.attacked) return fail(input, 'Die Einheit hat bereits angegriffen.');
-      if (def.indirect && unit.moved) return fail(input, 'Fernkampfeinheiten können nach einer Bewegung nicht feuern.');
-      if (!hasAmmo(state, unit)) return fail(input, def.ammo > 0 ? 'Keine Munition.' : 'Diese Einheit ist unbewaffnet.');
+      if (unit.attacked) return fail(input, 'err.alreadyAttacked');
+      if (def.indirect && unit.moved) return fail(input, 'err.indirectMoved');
+      if (!hasAmmo(state, unit)) return fail(input, def.ammo > 0 ? 'err.noAmmo' : 'err.unarmed');
       const target = unitAt(state, action.target);
-      if (!target || allied(state, target.owner, player)) return fail(input, 'Kein gegnerisches Ziel.');
+      if (!target || allied(state, target.owner, player)) return fail(input, 'err.noEnemyTarget');
       if (state.fog && visibility(state, player)[tileIndex(state.map, target)] !== 1) {
-        return fail(input, 'Ziel nicht sichtbar.');
+        return fail(input, 'err.targetHidden');
       }
       const d = distance(unit, target);
-      if (d < def.minRange || d > def.maxRange) return fail(input, 'Ziel ausser Reichweite.');
-      if (!canTarget(def, UNITS[target.type])) return fail(input, 'Diese Einheit kann das Ziel nicht bekämpfen.');
+      if (d < def.minRange || d > def.maxRange) return fail(input, 'err.outOfRange');
+      if (!canTarget(def, UNITS[target.type])) return fail(input, 'err.cannotTarget');
 
       const roll = (): number => {
         const r = nextRandom(state.rng);
@@ -886,14 +886,14 @@ export function applyAction(input: GameState, player: number, action: Action): A
       break;
     }
     case 'produce': {
-      if (state.phase !== 'move') return fail(input, 'Produktion ist nur in der Bewegungsphase möglich.');
+      if (state.phase !== 'move') return fail(input, 'err.produceOnlyInMove');
       const tile = tileAt(state.map, action.at);
       const def = UNITS[action.unitType];
-      if (!def) return fail(input, 'Unbekannter Einheitentyp.');
-      if (!tile?.building || tile.building.owner !== player) return fail(input, 'Kein eigenes Gebäude.');
-      if (BUILDINGS[tile.building.type].produces !== def.domain) return fail(input, 'Dieses Gebäude kann diese Einheit nicht bauen.');
-      if (unitAt(state, action.at)) return fail(input, 'Das Gebäude ist besetzt.');
-      if (actor.energy < def.cost) return fail(input, 'Nicht genug Energie.');
+      if (!def) return fail(input, 'err.unknownUnitType');
+      if (!tile?.building || tile.building.owner !== player) return fail(input, 'err.notOwnBuilding');
+      if (BUILDINGS[tile.building.type].produces !== def.domain) return fail(input, 'err.wrongBuilding');
+      if (unitAt(state, action.at)) return fail(input, 'err.buildingOccupied');
+      if (actor.energy < def.cost) return fail(input, 'err.noEnergy');
       actor.energy -= def.cost;
       const u = newUnit(state, action.unitType, player, action.at);
       u.moved = true;
@@ -903,7 +903,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
       break;
     }
     default:
-      return fail(input, 'Unbekannte Aktion.');
+      return fail(input, 'err.unknownAction');
   }
   state.version++;
   return { ok: true, state, events };

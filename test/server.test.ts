@@ -62,7 +62,7 @@ describe('rooms', () => {
     expect(guest.last('welcome')!.seat).toBe(1);
     expect(host.last('lobby')!.lobby.slots[1]).toMatchObject({ kind: 'human', name: 'Gast', connected: true });
     manager.handle(guest, { t: 'start' });
-    expect(guest.last('error')!.message).toMatch(/Gastgeber/);
+    expect(guest.last('error')!.message).toBe('err.hostOnly');
   });
 
   it('refuses to start with open seats and rejects unknown rooms', () => {
@@ -71,10 +71,10 @@ describe('rooms', () => {
     manager.handle(host, { t: 'create', name: 'Host', players: 2 });
     manager.handle(host, { t: 'setSlot', seat: 1, kind: 'open', aiLevel: 'easy' });
     manager.handle(host, { t: 'start' });
-    expect(host.last('error')!.message).toMatch(/besetzt/);
+    expect(host.last('error')!.message).toBe('err.seatsOpen');
     const other = new FakeConn();
     manager.handle(other, { t: 'join', code: 'ZZZZZZ', name: 'X' });
-    expect(other.last('error')!.message).toMatch(/nicht gefunden/);
+    expect(other.last('error')!.message).toBe('err.roomNotFound');
   });
 
   it('runs a game: validates turns and sends each seat its own view', () => {
@@ -89,7 +89,7 @@ describe('rooms', () => {
     // Fog: the views are subsets of the real unit list.
     expect(hostGame.view.units.length).toBeLessThan(truth.units.length);
     manager.handle(guest, { t: 'action', action: { type: 'endPhase' } });
-    expect(guest.last('error')!.message).toMatch(/nicht am Zug/);
+    expect(guest.last('error')!.message).toBe('err.notYourTurn');
     manager.handle(host, { t: 'action', action: { type: 'endPhase' } });
     manager.handle(host, { t: 'action', action: { type: 'endPhase' } });
     expect(manager.getState(code)!.current).toBe(1);

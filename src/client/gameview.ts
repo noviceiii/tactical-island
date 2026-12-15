@@ -1,12 +1,12 @@
 // In-game screen: input handling, HUD, side panel, log and modals.
 
 import {
-  BUILDINGS, MAX_HP, TERRAIN, UNITS, UNIT_TYPES, veteranLevel, type UnitType,
+  BUILDINGS, MAX_HP, TERRAIN, UNITS, UNIT_TYPES, veteranLevel, type BuildingType, type UnitType,
 } from '../engine/data.js';
 import { sameCoord, type Coord } from '../engine/hex.js';
 import { tileAt } from '../engine/maps.js';
 import {
-  attackTargets, canAct, canCounter, forecastDamage, incomeOf, lowOnSupplies, pathTo, reachable, readyUnits, tileIndex,
+  allied, attackTargets, canAct, canCounter, flagOf, forecastDamage, incomeOf, lowOnSupplies, pathTo, reachable, readyUnits, tileIndex,
   unitAt, unitById, unitCanAttackNow, unloadTargets, visibility, indexToCoord, type ReachNode,
 } from '../engine/rules.js';
 import type { GameEvent, GameState, Unit } from '../engine/types.js';
@@ -14,6 +14,7 @@ import { Renderer } from './renderer.js';
 import type { GameUpdate, Session } from './session.js';
 import { drawUnitIcon, factionColor } from './sprites.js';
 import { audio } from './audio.js';
+import { t, tr, type MessageKey } from './i18n/index.js';
 import { el, toast } from './ui.js';
 
 export interface GameViewOptions {
@@ -29,11 +30,11 @@ export class GameView {
   private readonly renderer: Renderer;
   private readonly side = el('div', { class: 'side', 'aria-live': 'polite' });
   private readonly hudTop = el('div', { class: 'hud-top' });
-  private readonly logBox = el('div', { class: 'log', 'aria-label': 'Ereignisprotokoll' });
-  private readonly minimap = el('canvas', { class: 'minimap', 'aria-label': 'Minikarte' });
+  private readonly logBox = el('div', { class: 'log', 'aria-label': t('game.log') });
+  private readonly minimap = el('canvas', { class: 'minimap', 'aria-label': t('game.minimap') });
   private readonly banner = el('div', { class: 'turn-banner' });
   private readonly endBtn = el('button', { class: 'btn primary' });
-  private readonly nextBtn = el('button', { class: 'btn', title: 'Nächste bereite Einheit (N)' });
+  private readonly nextBtn = el('button', { class: 'btn', title: t('game.nextTitle') });
   private view: GameState | null = null;
   private viewer: number | null = null;
   private vis: Uint8Array | null = null;
@@ -49,17 +50,17 @@ export class GameView {
   private unloading: { transportId: number; unitId: number } | null = null;
 
   constructor(private readonly session: Session, private readonly opts: GameViewOptions) {
-    const canvas = el('canvas', { class: 'board', 'aria-label': 'Spielfeld' });
+    const canvas = el('canvas', { class: 'board', 'aria-label': t('game.board') });
     this.root = el('div', { class: 'game' });
     this.renderer = new Renderer(canvas);
     this.renderer.onFrame = () => this.renderer.drawMinimap(this.minimap);
 
     this.endBtn.addEventListener('click', () => this.endPhase());
     this.nextBtn.addEventListener('click', () => this.selectNext());
-    const helpBtn = el('button', { class: 'btn small', title: 'Hilfe (?)', onclick: () => this.showHelp() }, '?');
-    const menuBtn = el('button', { class: 'btn small', title: 'Menü', onclick: () => this.showMenu() }, '☰ Menü');
-    const zoomIn = el('button', { class: 'btn small', title: 'Hineinzoomen (+)', onclick: () => this.zoom(1.2) }, '+');
-    const zoomOut = el('button', { class: 'btn small', title: 'Herauszoomen (−)', onclick: () => this.zoom(1 / 1.2) }, '−');
+    const helpBtn = el('button', { class: 'btn small', title: t('game.helpTitle'), onclick: () => this.showHelp() }, '?');
+    const menuBtn = el('button', { class: 'btn small', title: t('game.menu'), onclick: () => this.showMenu() }, `☰ ${t('game.menu')}`);
+    const zoomIn = el('button', { class: 'btn small', title: t('game.zoomIn'), onclick: () => this.zoom(1.2) }, '+');
+    const zoomOut = el('button', { class: 'btn small', title: t('game.zoomOut'), onclick: () => this.zoom(1 / 1.2) }, '−');
 
     this.root.append(
       canvas,
@@ -76,7 +77,7 @@ export class GameView {
     session.onUpdate = (u) => this.update(u);
     session.onError = (m) => {
       audio.sfx('error');
-      toast(m, 'error');
+      toast(tr(m), 'error');
     };
     session.onHandover = (player, proceed) => this.handover(player, proceed);
   }
@@ -90,8 +91,8 @@ export class GameView {
       this.openModal(el('div', { class: 'modal stack' },
         el('h2', {}, intro.title),
         el('p', {}, intro.text),
-        intro.tip ? el('p', { class: 'muted' }, `Tipp: ${intro.tip}`) : null,
-        el('button', { class: 'btn primary', onclick: () => this.closeModal() }, 'Los geht\'s')));
+        intro.tip ? el('p', { class: 'muted' }, t('game.tip', { tip: intro.tip })) : null,
+        el('button', { class: 'btn primary', onclick: () => this.closeModal() }, t('game.letsGo'))));
     }
   }
 
@@ -105,7 +106,7 @@ export class GameView {
 
   private update(u: GameUpdate): void {
     const prev = this.view;
-    if (!prev) this.log(`Spiel gestartet: <b>${escapeHtml(u.view.map.name)}</b>, ${u.view.players.length} Spieler.`);
+    if (!prev) this.log(t('log.started', { map: `<b>${escapeHtml(mapName(u.view.map.id, u.view.map.name))}</b>`, n: u.view.players.length }));
     this.view = u.view;
     this.viewer = u.viewer;
     this.vis = u.viewer === null ? visibility({ ...u.view, fog: false }, 0) : visibility(u.view, u.viewer);
@@ -141,7 +142,7 @@ export class GameView {
   }
 
   private name(player: number): string {
-    return this.view?.players[player]?.name ?? `Spieler ${player + 1}`;
+    return this.view?.players[player]?.name ?? t('common.player', { n: player + 1 });
   }
 
   private log(html: string): void {
@@ -163,26 +164,26 @@ export class GameView {
         case 'moved': {
           delay = this.renderer.animateMove(e.unitId, e.path);
           audio.sfx(e.loadedInto ? 'load' : 'move');
-          if (e.loadedInto) this.log(`${this.who(e.owner)}: Einheit verladen.`);
+          if (e.loadedInto) this.log(t('log.loaded', { who: this.who(e.owner) }));
           if (e.owner !== this.viewer) this.renderer.ensureVisible(e.path[e.path.length - 1]!);
           if (e.ambushed) {
-            this.renderer.effect('text', e.path[e.path.length - 1]!, { text: 'Hinterhalt!', color: '#f2b84b', delay });
-            this.log(`${this.who(e.owner)}: Hinterhalt! Bewegung gestoppt.`);
+            this.renderer.effect('text', e.path[e.path.length - 1]!, { text: t('fx.ambush'), color: '#f2b84b', delay });
+            this.log(t('log.ambush', { who: this.who(e.owner) }));
           }
           break;
         }
         case 'unloaded':
           audio.sfx('load');
-          this.renderer.effect('text', e.to, { text: 'Abgesetzt', color: '#7cf2e6' });
-          this.log(`${this.who(e.owner)}: Einheit abgesetzt.`);
+          this.renderer.effect('text', e.to, { text: t('fx.unloaded'), color: '#7cf2e6' });
+          this.log(t('log.unloaded', { who: this.who(e.owner) }));
           break;
         case 'crashed':
           audio.sfx('explosion');
           this.renderer.effect('boom', e.at);
-          this.log(`${this.who(e.owner)}: Ein Luftfahrzeug ist ohne Treibstoff abgestürzt.`);
+          this.log(t('log.crashed', { who: this.who(e.owner) }));
           break;
         case 'ready':
-          if (e.player !== this.viewer) this.log(`${this.who(e.player)} ist bereit.`);
+          if (e.player !== this.viewer) this.log(t('log.ready', { who: this.who(e.player) }));
           break;
         case 'attacked': {
           const attacker = unitById(prev ?? v, e.attackerId) ?? unitById(v, e.attackerId);
@@ -199,48 +200,61 @@ export class GameView {
           if (e.attackerDestroyed) this.renderer.effect('boom', e.from, { delay: delay + 560 });
           if (attacker && defender) {
             this.log(
-              `${this.who(attacker.owner)} ${UNITS[attacker.type].name} → ${UNITS[defender.type].name}: ` +
-              `${e.damage} Schaden${e.defenderDestroyed ? ', zerstört' : ''}` +
-              `${e.counter ? `, Gegenschlag ${e.counter}` : ''}${e.attackerDestroyed ? ', Angreifer zerstört' : ''}.`,
+              t('log.attack', { who: this.who(attacker.owner), attacker: unitName(attacker.type), defender: unitName(defender.type), damage: e.damage })
+              + (e.defenderDestroyed ? t('log.destroyed') : '')
+              + (e.counter ? t('log.counter', { n: e.counter }) : '')
+              + (e.attackerDestroyed ? t('log.attackerDestroyed') : ''),
             );
           }
           if (attacker && attacker.owner !== this.viewer) this.renderer.ensureVisible(e.to);
           break;
         }
         case 'produced':
-          this.renderer.effect('text', e.at, { text: 'Neu', color: '#7cf2e6' });
+          this.renderer.effect('text', e.at, { text: t('fx.new'), color: '#7cf2e6' });
           if (e.owner === this.viewer) audio.sfx('produce');
-          this.log(`${this.who(e.owner)} baut ${UNITS[e.unitType].name}.`);
+          this.log(t('log.produced', { who: this.who(e.owner), unit: unitName(e.unitType) }));
           break;
         case 'captured':
-          this.renderer.effect('text', e.at, { text: 'Erobert!', color: factionColor(e.owner) });
+          this.renderer.effect('text', e.at, { text: t('fx.captured'), color: factionColor(e.owner) });
           audio.sfx('capture');
-          this.log(
-            `${this.who(e.owner)} erobert ${BUILDINGS[e.building].name}` +
-            `${e.previousOwner !== null ? ` von ${this.who(e.previousOwner)}` : ''}.`,
-          );
+          this.log(e.previousOwner !== null
+            ? t('log.capturedFrom', { who: this.who(e.owner), building: buildingName(e.building), previous: this.who(e.previousOwner) })
+            : t('log.captured', { who: this.who(e.owner), building: buildingName(e.building) }));
           break;
         case 'repaired':
           this.renderer.effect('text', e.at, { text: `+${e.hp}`, color: '#5fd68a' });
           break;
         case 'turn':
           if (e.player < 0) {
-            this.showBanner(`Runde ${e.round} · alle Spieler gleichzeitig`, this.actor());
-            this.log(`— Runde ${e.round}: alle Spieler gleichzeitig —`);
+            this.showBanner(t('banner.roundAll', { round: e.round }), this.actor());
+            this.log(t('log.roundAll', { round: e.round }));
             audio.sfx('turn');
             break;
           }
-          this.showBanner(`Runde ${e.round} · ${this.name(e.player)} ist am Zug`, e.player);
-          this.log(`— Runde ${e.round}: ${this.who(e.player)} ist am Zug —`);
+          this.showBanner(t('banner.round', { round: e.round, name: this.name(e.player) }), e.player);
+          this.log(t('log.round', { round: e.round, who: this.who(e.player) }));
           if (e.player === this.viewer) audio.sfx('turn');
           if (e.player === this.viewer && this.selectedId === null) this.renderer.invalidate();
           break;
         case 'phase':
-          if (e.phase === 'attack' && (e.player === this.viewer || e.player < 0)) this.showBanner('Angriffsphase', this.actor());
+          if (e.phase === 'attack' && (e.player === this.viewer || e.player < 0)) this.showBanner(t('banner.attack'), this.actor());
           break;
         case 'eliminated':
-          this.log(`${this.who(e.player)} ist ausgeschieden.`);
-          toast(`${this.name(e.player)} ist ausgeschieden.`);
+          this.log(t('log.eliminated', { who: this.who(e.player) }));
+          toast(t('log.eliminated', { who: this.name(e.player) }));
+          break;
+        case 'flagTaken':
+          this.renderer.effect('text', e.at, { text: t('fx.flag'), color: factionColor(e.by) });
+          audio.sfx('capture');
+          this.log(t('log.flagTaken', { who: this.who(e.by), owner: this.who(e.owner) }));
+          if (this.viewer !== null && allied(v, e.owner, this.viewer)) toast(t('hud.flagStolen'), 'error');
+          break;
+        case 'flagReturned':
+          this.log(t('log.flagReturned', { owner: this.who(e.owner) }));
+          break;
+        case 'flagCaptured':
+          this.renderer.effect('text', e.at, { text: t('fx.flag'), color: factionColor(e.by) });
+          this.log(t('log.flagCaptured', { who: this.who(e.by), owner: this.who(e.owner) }));
           break;
         case 'gameOver':
           setTimeout(() => this.showGameOver(), 900);
@@ -375,7 +389,7 @@ export class GameView {
     if (!v || !this.myTurn()) return;
     const ready = readyUnits(v, this.actor()).sort((a, b) => a.id - b.id);
     if (ready.length === 0) {
-      toast(v.phase === 'move' ? 'Alle Einheiten wurden bewegt.' : 'Keine Einheit kann mehr angreifen.');
+      toast(v.phase === 'move' ? t('toast.allMoved') : t('toast.noAttack'));
       return;
     }
     const i = ready.findIndex((u) => u.id === this.selectedId);
@@ -518,21 +532,22 @@ export class GameView {
     const player = v.players[me]!;
     const simul = this.simultaneous();
     const who = simul
-      ? el('div', { class: 'who', title: 'Gleichzeitiger Modus: ✓ = Phase beendet' },
+      ? el('div', { class: 'who', title: t('hud.simulTitle') },
         ...v.players.filter((p) => p.alive).map((p) =>
-          el('span', { class: 'dot', style: `background:${factionColor(p.index)};${p.ready ? '' : 'opacity:.45'}`, title: `${p.name}${p.ready ? ' (bereit)' : ''}` })),
-        'Alle gleichzeitig')
-      : el('div', { class: 'who' }, el('span', { class: 'dot', style: `background:${factionColor(cur)}` }), this.name(cur));
+          el('span', { class: 'dot', style: `background:${factionColor(p.index)};${p.ready ? '' : 'opacity:.45'}`, title: p.ready ? t('hud.readyName', { name: p.name }) : p.name })),
+        t('hud.allAtOnce'))
+      : el('div', { class: 'who' }, el('span', { class: 'dot', style: `background:${factionColor(cur)}` }), this.name(cur),
+        v.rules.alliance === 'teams' ? el('span', { class: 'muted' }, ` · ${t('common.team', { team: teamLetter(v.players[cur]!.team) })}`) : null);
     this.hudTop.replaceChildren(
       who,
-      el('div', { class: 'stat' }, 'Runde ', el('b', {}, `${v.round}`), ` / ${v.turnLimit}`),
+      el('div', { class: 'stat' }, t('hud.round', { round: v.round, limit: v.turnLimit })),
       el('div', { class: 'phases', role: 'status' },
-        el('span', { class: v.phase === 'move' ? 'on' : '' }, '1 Bewegung'),
-        el('span', { class: v.phase === 'attack' ? 'on' : '' }, '2 Angriff')),
-      el('div', { class: 'stat energy', title: 'Energie (Einkommen pro Runde)' },
+        el('span', { class: v.phase === 'move' ? 'on' : '' }, t('hud.phaseMove')),
+        el('span', { class: v.phase === 'attack' ? 'on' : '' }, t('hud.phaseAttack'))),
+      el('div', { class: 'stat energy', title: t('hud.energy') },
         '⚡ ', el('b', {}, `${player.energy}`), ` +${incomeOf(v, me)}`),
       el('button', {
-        class: 'btn small', title: audio.settings.muted ? 'Ton ein' : 'Ton aus', 'aria-label': 'Ton ein/aus',
+        class: 'btn small', title: audio.settings.muted ? t('audio.on') : t('audio.off'), 'aria-label': t('audio.toggle'),
         onclick: () => {
           audio.unlock();
           audio.update({ muted: !audio.settings.muted });
@@ -545,16 +560,13 @@ export class GameView {
     this.endBtn.disabled = !mine;
     this.nextBtn.disabled = !mine;
     const label = simul
-      ? (v.phase === 'move' ? 'Bewegung fertig' : 'Angriffe fertig')
-      : (v.phase === 'move' ? 'Zur Angriffsphase' : 'Zug beenden');
-    this.endBtn.replaceChildren(label, ' ', el('kbd', {}, 'Leertaste'));
-    this.nextBtn.replaceChildren(`Nächste Einheit${mine ? ` (${ready})` : ''} `, el('kbd', {}, 'N'));
+      ? (v.phase === 'move' ? t('hud.moveDone') : t('hud.attackDone'))
+      : (v.phase === 'move' ? t('hud.toAttack') : t('hud.endTurn'));
+    this.endBtn.replaceChildren(label, ' ', el('kbd', {}, t('hud.space')));
+    this.nextBtn.replaceChildren(mine ? t('hud.nextCount', { n: ready }) : t('hud.next'), ' ', el('kbd', {}, 'N'));
     if (!mine && v.winner === null) {
-      if (simul) this.endBtn.replaceChildren('Warte auf die anderen …');
-      else {
-        const kind = v.players[cur]?.kind === 'ai' ? 'KI denkt …' : 'wartet …';
-        this.endBtn.replaceChildren(`${this.name(cur)} ${kind}`);
-      }
+      if (simul) this.endBtn.replaceChildren(t('hud.waitOthers'));
+      else this.endBtn.replaceChildren(t(v.players[cur]?.kind === 'ai' ? 'hud.aiThinking' : 'hud.waiting', { name: this.name(cur) }));
     }
   }
 
@@ -584,13 +596,12 @@ export class GameView {
     const v = this.view!;
     const mine = this.myTurn();
     let text: string;
-    if (v.winner !== null) text = 'Das Spiel ist beendet.';
-    else if (!mine) text = this.simultaneous()
-      ? 'Du bist bereit. Warte, bis alle anderen die Phase beendet haben.'
-      : `${this.name(v.current)} ist am Zug. Du kannst die Karte erkunden.`;
-    else if (v.phase === 'move') text = 'Bewegungsphase: Einheit anklicken und Ziel wählen. Eigene Fabrik, Werft oder Flugfeld anklicken, um zu bauen.';
-    else text = 'Angriffsphase: Einheit anklicken und ein rot markiertes Ziel wählen. Mörser und Fregatten feuern nur, wenn sie sich nicht bewegt haben.';
-    return el('div', {}, el('h3', {}, mine ? 'Dein Zug' : 'Übersicht'), el('p', { class: 'muted' }, text));
+    if (v.winner !== null) text = t('hint.over');
+    else if (!mine) text = this.simultaneous() ? t('hint.readyWait') : t('hint.otherTurn', { name: this.name(v.current) });
+    else text = t(v.phase === 'move' ? 'hint.move' : 'hint.attack');
+    return el('div', {}, el('h3', {}, mine ? t('hint.yourTurn') : t('hint.overview')), el('p', { class: 'muted' }, text),
+      v.rules.objective === 'flag' ? el('p', { class: 'muted' }, t('hint.flag')) : null,
+      v.rules.alliance === 'teams' ? el('p', { class: 'muted' }, t('hint.teams')) : null);
   }
 
   private unitPanel(u: Unit): HTMLElement {
@@ -598,36 +609,37 @@ export class GameView {
     const def = UNITS[u.type];
     const status: string[] = [];
     if (canAct(v, u.owner)) {
-      if (u.moved) status.push('bewegt');
-      if (u.attacked) status.push('hat angegriffen');
+      if (u.moved) status.push(t('unit.moved'));
+      if (u.attacked) status.push(t('unit.attacked'));
     }
-    if (u.capturing) status.push('erobert gerade');
+    if (u.capturing) status.push(t('unit.capturing'));
+    if (flagOf(v, u.id)) status.push(t('unit.carriesFlag'));
     const strong = (Object.entries(def.attack) as Array<[string, number]>)
       .filter(([, val]) => val > 0)
-      .map(([k, val]) => `${ARMOR_NAMES[k] ?? k} ${val}`)
+      .map(([k, val]) => `${t(`armor.${k}` as MessageKey)} ${val}`)
       .join(' · ');
     return el('div', {},
-      el('h3', {}, iconCanvas(u.type, u.owner, 28), def.name,
+      el('h3', {}, iconCanvas(u.type, u.owner, 28), unitName(u.type),
         el('span', { class: 'muted', style: 'font-weight:400;font-size:.85rem' }, `· ${this.name(u.owner)}`)),
-      el('div', { class: 'hpbar', title: `${u.hp}/${MAX_HP} TP` }, el('i', { style: `width:${(u.hp / MAX_HP) * 100}%` })),
+      el('div', { class: 'hpbar', title: t('unit.hpShort', { n: `${u.hp}/${MAX_HP}` }) }, el('i', { style: `width:${(u.hp / MAX_HP) * 100}%` })),
       el('div', { class: 'kv' },
-        el('span', {}, 'Trefferpunkte'), el('span', {}, `${u.hp} / ${MAX_HP}`),
-        el('span', {}, 'Veteran'), el('span', {}, `${'★'.repeat(veteranLevel(u.xp)) || '–'} (${u.xp} EP)`),
-        el('span', {}, 'Bewegung'), el('span', {}, `${def.move} (${MOVE_NAMES[def.moveType]})`),
-        el('span', {}, 'Sicht'), el('span', {}, `${def.vision}`),
-        el('span', {}, 'Reichweite'), el('span', {}, def.minRange === def.maxRange ? `${def.maxRange}` : `${def.minRange}–${def.maxRange}`),
-        el('span', {}, 'Angriff'), el('span', {}, strong || '–'),
-        status.length ? el('span', {}, 'Status') : null, status.length ? el('span', {}, status.join(', ')) : null,
-        def.ammo > 0 && !v.rules.infiniteAmmo ? el('span', {}, 'Munition') : null,
+        el('span', {}, t('unit.hp')), el('span', {}, `${u.hp} / ${MAX_HP}`),
+        el('span', {}, t('unit.veteran')), el('span', {}, t('unit.xp', { stars: '★'.repeat(veteranLevel(u.xp)) || '–', n: u.xp })),
+        el('span', {}, t('unit.move')), el('span', {}, `${def.move} (${t(`move.${def.moveType}`)})`),
+        el('span', {}, t('unit.vision')), el('span', {}, `${def.vision}`),
+        el('span', {}, t('unit.range')), el('span', {}, def.minRange === def.maxRange ? `${def.maxRange}` : `${def.minRange}–${def.maxRange}`),
+        el('span', {}, t('unit.attack')), el('span', {}, strong || '–'),
+        status.length ? el('span', {}, t('unit.status')) : null, status.length ? el('span', {}, status.join(', ')) : null,
+        def.ammo > 0 && !v.rules.infiniteAmmo ? el('span', {}, t('unit.ammo')) : null,
         def.ammo > 0 && !v.rules.infiniteAmmo ? el('span', { style: u.ammo <= def.ammo * 0.3 ? 'color:#f2b84b' : '' }, `${u.ammo} / ${def.ammo}`) : null,
-        !v.rules.infiniteFuel ? el('span', {}, 'Treibstoff') : null,
+        !v.rules.infiniteFuel ? el('span', {}, t('unit.fuel')) : null,
         !v.rules.infiniteFuel ? el('span', { style: lowOnSupplies(v, u) && u.fuel <= def.fuel * 0.3 ? 'color:#f2b84b' : '' },
-          `${u.fuel} / ${def.fuel}${def.fuelUpkeep ? ` (−${def.fuelUpkeep}/Zug)` : ''}`) : null,
-        def.transport ? el('span', {}, 'Ladung') : null,
+          `${u.fuel} / ${def.fuel}${def.fuelUpkeep ? ` ${t('unit.perTurn', { n: def.fuelUpkeep })}` : ''}`) : null,
+        def.transport ? el('span', {}, t('unit.cargo')) : null,
         def.transport ? el('span', {}, `${u.cargo?.length ?? 0} / ${def.transport.capacity}`) : null,
       ),
       this.cargoPanel(u),
-      el('p', { class: 'muted', style: 'margin:.3rem 0 0' }, def.description),
+      el('p', { class: 'muted', style: 'margin:.3rem 0 0' }, unitDesc(u.type)),
     );
   }
 
@@ -638,16 +650,16 @@ export class GameView {
     return el('div', { class: 'prod-list' }, ...u.cargo.map((c) => {
       const btn = el('button', {
         class: 'btn prod-item',
-        title: c.moved ? 'Erst im nächsten Zug absetzbar' : 'Feld zum Absetzen wählen',
+        title: c.moved ? t('cargo.later') : t('cargo.choose'),
         onclick: () => {
           this.unloading = { transportId: u.id, unitId: c.id };
           this.selectedId = u.id;
           this.refreshSelection();
           this.renderSide();
-          toast('Wähle ein gelb markiertes Feld zum Absetzen.');
+          toast(t('cargo.pick'));
         },
-      }, iconCanvas(c.type, c.owner, 34), el('span', {}, UNITS[c.type].name, el('small', {}, `${c.hp} TP`)),
-      el('span', { class: 'cost' }, 'Absetzen'));
+      }, iconCanvas(c.type, c.owner, 34), el('span', {}, unitName(c.type), el('small', {}, t('unit.hpShort', { n: c.hp }))),
+      el('span', { class: 'cost' }, t('cargo.unload')));
       btn.disabled = !canUnload || c.moved || unloadTargets(v, u, c).length === 0;
       return btn;
     }));
@@ -660,39 +672,41 @@ export class GameView {
     if (f.min < target.hp && canCounter(v, attacker, target)) {
       const hurt = { ...target, hp: target.hp - f.expected };
       const c = forecastDamage(v, hurt, attacker);
-      counter = `Gegenschlag ca. ${c.min}–${c.max}`;
-    } else counter = f.min >= target.hp ? 'Ziel wird sicher zerstört' : 'Kein Gegenschlag';
+      counter = t('fc.counter', { min: c.min, max: c.max });
+    } else counter = f.min >= target.hp ? t('fc.sure') : t('fc.noCounter');
     return el('div', { class: 'forecast' },
-      el('b', {}, `Prognose: ${f.min}–${f.max} Schaden`), el('br'),
-      el('span', { class: 'muted' }, `${UNITS[target.type].name} hat ${target.hp} TP · ${counter}`));
+      el('b', {}, t('fc.forecast', { min: f.min, max: f.max })), el('br'),
+      el('span', { class: 'muted' }, t('fc.target', { unit: unitName(target.type), hp: target.hp, counter })));
   }
 
   private tilePanel(c: Coord): HTMLElement {
     const v = this.view!;
-    const t = tileAt(v.map, c)!;
-    const terrain = TERRAIN[t.terrain];
+    const tile = tileAt(v.map, c)!;
+    const terrain = TERRAIN[tile.terrain];
     const rows: Array<Node | null> = [];
-    if (t.building) {
-      const b = BUILDINGS[t.building.type];
+    if (tile.building) {
+      const b = BUILDINGS[tile.building.type];
       rows.push(
-        el('span', {}, 'Gebäude'), el('span', {}, `${b.name} (${t.building.owner === null ? 'neutral' : this.name(t.building.owner)})`),
-        el('span', {}, 'Einkommen'), el('span', {}, `+${b.income} ⚡`),
-        el('span', {}, 'Deckung'), el('span', {}, `${Math.round(b.cover * 100)} %`),
+        el('span', {}, t('tile.building')), el('span', {}, `${buildingName(tile.building.type)} (${tile.building.owner === null ? t('tile.neutral') : this.name(tile.building.owner)})`),
+        el('span', {}, t('tile.income')), el('span', {}, `+${b.income} ⚡`),
+        el('span', {}, t('tile.cover')), el('span', {}, `${Math.round(b.cover * 100)} %`),
       );
-      if (b.produces) rows.push(el('span', {}, 'Produziert'), el('span', {}, DOMAIN_NAMES[b.produces]));
-      rows.push(el('span', {}, 'Repariert'), el('span', {}, b.repairs.map((d) => DOMAIN_NAMES[d]).join(', ')));
+      if (b.produces) rows.push(el('span', {}, t('tile.produces')), el('span', {}, t(`domain.${b.produces}`)));
+      rows.push(el('span', {}, t('tile.repairs')), el('span', {}, b.repairs.map((d) => t(`domain.${d}`)).join(', ')));
+      const flag = v.flags.find((f) => f.carrier === null && sameCoord(f.home, c));
+      if (flag) rows.push(el('span', {}, t('tile.flag')), el('span', {}, t('tile.flagOf', { name: this.name(flag.owner) })));
     } else {
-      rows.push(el('span', {}, 'Deckung'), el('span', {}, `${Math.round(terrain.cover * 100)} %`));
+      rows.push(el('span', {}, t('tile.cover')), el('span', {}, `${Math.round(terrain.cover * 100)} %`));
       const costs = (['foot', 'wheel', 'track', 'sea'] as const)
-        .map((m) => `${MOVE_NAMES[m]} ${Number.isFinite(terrain.moveCost[m]) ? terrain.moveCost[m] : '✕'}`)
+        .map((m) => `${t(`move.${m}`)} ${Number.isFinite(terrain.moveCost[m]) ? terrain.moveCost[m] : '✕'}`)
         .join(' · ');
-      rows.push(el('span', {}, 'Kosten'), el('span', {}, costs));
-      if (terrain.visionBonus) rows.push(el('span', {}, 'Sicht'), el('span', {}, `+${terrain.visionBonus}`));
+      rows.push(el('span', {}, t('tile.costs')), el('span', {}, costs));
+      if (terrain.visionBonus) rows.push(el('span', {}, t('tile.vision')), el('span', {}, `+${terrain.visionBonus}`));
     }
     const hidden = v.fog && this.vis && !this.vis[tileIndex(v.map, c)];
     return el('div', { style: 'margin-top:.6rem' },
-      el('h3', {}, t.building ? BUILDINGS[t.building.type].name : terrain.name,
-        hidden ? el('span', { class: 'muted', style: 'font-weight:400;font-size:.8rem' }, '· nicht sichtbar') : null),
+      el('h3', {}, tile.building ? buildingName(tile.building.type) : t(`terrain.${tile.terrain}`),
+        hidden ? el('span', { class: 'muted', style: 'font-weight:400;font-size:.8rem' }, t('tile.hidden')) : null),
       el('div', { class: 'kv' }, ...rows.filter((r): r is Node => r !== null)));
   }
 
@@ -707,7 +721,7 @@ export class GameView {
       if (def.domain !== domain) continue;
       const btn = el('button', {
         class: 'btn prod-item',
-        title: def.description,
+        title: unitDesc(type),
         onclick: () => {
           this.session.send({ type: 'produce', at, unitType: type });
           this.productionAt = null;
@@ -717,16 +731,18 @@ export class GameView {
         },
       },
       iconCanvas(type, this.actor(), 34),
-      el('span', {}, def.name, el('small', {}, `Bew ${def.move} · Sicht ${def.vision} · RW ${def.minRange === def.maxRange ? def.maxRange : `${def.minRange}–${def.maxRange}`}`)),
+      el('span', {}, unitName(type), el('small', {}, t('prod.stats', {
+        move: def.move, vision: def.vision, range: def.minRange === def.maxRange ? def.maxRange : `${def.minRange}–${def.maxRange}`,
+      }))),
       el('span', { class: 'cost' }, `${def.cost}`));
       btn.disabled = energy < def.cost;
       list.append(btn);
     }
     return el('div', {},
-      el('h3', {}, `${BUILDINGS[b.type].name}: Produktion`),
-      el('p', { class: 'muted', style: 'margin:0' }, `Verfügbar: ${energy} ⚡. Neue Einheiten handeln ab dem nächsten Zug.`),
+      el('h3', {}, t('prod.title', { building: buildingName(b.type) })),
+      el('p', { class: 'muted', style: 'margin:0' }, t('prod.available', { energy })),
       list,
-      el('button', { class: 'btn small', style: 'margin-top:.5rem', onclick: () => this.cancel() }, 'Schliessen'));
+      el('button', { class: 'btn small', style: 'margin-top:.5rem', onclick: () => this.cancel() }, t('common.close')));
   }
 
   // ----------------------------------------------------------------- modals
@@ -749,9 +765,9 @@ export class GameView {
     const v = this.view;
     const canResign = !!v && v.winner === null && this.viewer !== null && v.players[this.viewer]?.alive;
     this.openModal(el('div', { class: 'modal stack' },
-      el('h2', {}, 'Menü'),
-      el('button', { class: 'btn', onclick: () => this.closeModal() }, 'Weiterspielen'),
-      el('button', { class: 'btn', onclick: () => this.showHelp() }, 'Hilfe und Regeln'),
+      el('h2', {}, t('game.menu')),
+      el('button', { class: 'btn', onclick: () => this.closeModal() }, t('gm.continue')),
+      el('button', { class: 'btn', onclick: () => this.showHelp() }, t('gm.help')),
       audioControls(),
       canResign ? el('button', {
         class: 'btn danger',
@@ -759,39 +775,35 @@ export class GameView {
           this.closeModal();
           this.session.send({ type: 'resign' });
         },
-      }, 'Aufgeben') : null,
-      el('button', { class: 'btn', onclick: () => this.opts.onExit() }, this.session.online ? 'Spiel verlassen (Rückkehr möglich)' : 'Zum Hauptmenü'),
+      }, t('gm.resign')) : null,
+      el('button', { class: 'btn', onclick: () => this.opts.onExit() }, this.session.online ? t('gm.leaveOnline') : t('common.mainMenu')),
     ));
   }
 
   private showHelp(): void {
     const unitRows: Node[] = [];
-    for (const t of UNIT_TYPES) {
-      const d = UNITS[t];
-      unitRows.push(el('span', {}, el('b', {}, d.name)), el('span', { class: 'muted' }, `${d.cost} ⚡ · ${d.description}`));
+    for (const type of UNIT_TYPES) {
+      unitRows.push(el('span', {}, el('b', {}, unitName(type))), el('span', { class: 'muted' }, `${UNITS[type].cost} ⚡ · ${unitDesc(type)}`));
     }
     this.openModal(el('div', { class: 'modal' },
-      el('h2', {}, 'Hilfe'),
-      el('h3', {}, 'Ablauf'),
-      el('p', {}, 'Jeder Zug hat zwei Phasen. In der Bewegungsphase ziehst du Einheiten und baust neue in Fabrik, Werft oder Flugfeld. '
-        + 'In der Angriffsphase greift jede Einheit einmal an. Ranger erobern Gebäude: Bleibt ein Ranger bis zu deinem nächsten Zug auf einem fremden Gebäude, gehört es dir. '
-        + 'Wer sein Hauptquartier verliert, scheidet aus. Gelände gibt Deckung, Veteranen kämpfen besser, eigene Gebäude reparieren.'),
-      el('p', {}, 'Nachschub: Angriffe verbrauchen Munition, Bewegung verbraucht Treibstoff, Luftfahrzeuge verlieren zusätzlich jeden Zug Treibstoff. '
-        + 'Eigene Gebäude und angrenzende Versorger füllen zu Beginn deines Zuges auf. Transport: Ziehe eine Landeinheit auf eine eigene Fähre oder einen Kranich; '
-        + 'ab dem nächsten Zug kannst du sie über die Einheitenanzeige an ein angrenzendes Feld absetzen.'),
-      el('h3', {}, 'Steuerung'),
+      el('h2', {}, t('help.title')),
+      el('h3', {}, t('help.flow')),
+      el('p', {}, t('help.p1')),
+      el('p', {}, t('help.p2')),
+      el('p', {}, t('help.p3')),
+      el('h3', {}, t('help.controls')),
       el('div', { class: 'help-grid' },
-        el('span', {}, 'Klick'), el('span', {}, 'Einheit wählen, bewegen, angreifen'),
-        el('span', {}, 'Rechtsklick / Esc'), el('span', {}, 'Auswahl aufheben'),
-        el('span', {}, 'Ziehen / WASD / Pfeile'), el('span', {}, 'Karte verschieben'),
-        el('span', {}, 'Mausrad / Pinch / + −'), el('span', {}, 'Zoomen'),
-        el('span', {}, el('kbd', {}, 'Leertaste')), el('span', {}, 'Phase beenden'),
-        el('span', {}, el('kbd', {}, 'N')), el('span', {}, 'Nächste bereite Einheit'),
-        el('span', {}, el('kbd', {}, 'M')), el('span', {}, 'Minikarte ein/aus'),
+        el('span', {}, t('help.click')), el('span', {}, t('help.clickDo')),
+        el('span', {}, t('help.rclick')), el('span', {}, t('help.rclickDo')),
+        el('span', {}, t('help.drag')), el('span', {}, t('help.dragDo')),
+        el('span', {}, t('help.wheel')), el('span', {}, t('help.wheelDo')),
+        el('span', {}, el('kbd', {}, t('hud.space'))), el('span', {}, t('help.endPhase')),
+        el('span', {}, el('kbd', {}, 'N')), el('span', {}, t('help.nextUnit')),
+        el('span', {}, el('kbd', {}, 'M')), el('span', {}, t('help.minimap')),
       ),
-      el('h3', {}, 'Einheiten'),
+      el('h3', {}, t('help.units')),
       el('div', { class: 'help-grid' }, ...unitRows),
-      el('p', {}, el('button', { class: 'btn primary', onclick: () => this.closeModal() }, 'Verstanden')),
+      el('p', {}, el('button', { class: 'btn primary', onclick: () => this.closeModal() }, t('help.ok'))),
     ));
   }
 
@@ -799,38 +811,45 @@ export class GameView {
     const v = this.view;
     if (!v || v.winner === null || this.gameOverShown) return;
     this.gameOverShown = true;
-    const won = v.winner === this.viewer;
-    const title = v.winner === -1 ? 'Unentschieden' : won ? 'Sieg!' : `${this.name(v.winner)} gewinnt`;
+    const won = v.winner >= 0 && this.viewer !== null && allied(v, v.winner, this.viewer);
+    const teams = v.rules.alliance === 'teams' && v.winner >= 0;
+    const title = v.winner === -1 ? t('go.draw') : won ? t('go.victory')
+      : teams ? t('go.teamWins', { team: teamLetter(v.players[v.winner]!.team) }) : t('go.wins', { name: this.name(v.winner) });
     audio.sfx(won ? 'victory' : 'defeat');
     const extra = this.opts.onGameOver?.(won) ?? null;
     this.openModal(el('div', { class: 'modal stack', style: 'text-align:center' },
       el('h2', { style: `color:${v.winner >= 0 ? factionColor(v.winner) : 'inherit'}` }, title),
-      el('p', { class: 'muted' }, `Nach ${v.round} Runden.`),
+      el('p', { class: 'muted' }, t('go.after', { n: v.round })),
       el('div', { class: 'row', style: 'justify-content:center' },
-        el('button', { class: 'btn', onclick: () => this.closeModal() }, 'Karte ansehen'),
-        el('button', { class: extra ? 'btn' : 'btn primary', onclick: () => this.opts.onExit() }, 'Zum Hauptmenü'),
+        el('button', { class: 'btn', onclick: () => this.closeModal() }, t('go.viewMap')),
+        el('button', { class: extra ? 'btn' : 'btn primary', onclick: () => this.opts.onExit() }, t('common.mainMenu')),
         extra ? el('button', { class: 'btn primary', onclick: () => extra.run() }, extra.label) : null),
     ), true);
   }
 
   private handover(player: number, proceed: () => void): void {
     this.openModal(el('div', { class: 'modal stack', style: 'text-align:center' },
-      el('h2', { style: `color:${factionColor(player)}` }, `${this.name(player)} ist am Zug`),
-      el('p', { class: 'muted' }, 'Gib das Gerät weiter. Die Karte bleibt verdeckt, bis du bereit bist.'),
+      el('h2', { style: `color:${factionColor(player)}` }, t('ho.turn', { name: this.name(player) })),
+      el('p', { class: 'muted' }, t('ho.text')),
       el('button', {
         class: 'btn primary',
         onclick: () => {
           this.closeModal();
           proceed();
         },
-      }, 'Bereit'),
+      }, t('ho.ready')),
     ), false);
   }
 }
 
-const ARMOR_NAMES: Record<string, string> = { infantry: 'Inf', light: 'Leicht', armor: 'Panzer', air: 'Luft', naval: 'See' };
-const MOVE_NAMES: Record<string, string> = { foot: 'Fuss', wheel: 'Rad', track: 'Kette', air: 'Luft', sea: 'See' };
-const DOMAIN_NAMES: Record<string, string> = { land: 'Land', air: 'Luft', sea: 'See' };
+export const unitName = (type: UnitType): string => t(`unitName.${type}`);
+const unitDesc = (type: UnitType): string => t(`unitDesc.${type}`);
+const buildingName = (type: BuildingType): string => t(`building.${type}`);
+/** Teams are shown as letters A, B, … */
+export const teamLetter = (team: number): string => String.fromCharCode(65 + team);
+export function mapName(id: string, fallback: string): string {
+  return tr(`map.${id}`) === `map.${id}` ? fallback : tr(`map.${id}`);
+}
 
 function iconCanvas(type: UnitType, owner: number, size: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -863,14 +882,14 @@ function audioControls(): HTMLElement {
     });
     return el('label', { class: 'row', style: 'justify-content:space-between' }, label, input);
   };
-  const mute = el('input', { type: 'checkbox', 'aria-label': 'Ton aus' });
+  const mute = el('input', { type: 'checkbox', 'aria-label': t('audio.off') });
   mute.checked = audio.settings.muted;
   mute.addEventListener('change', () => {
     audio.unlock();
     audio.update({ muted: mute.checked });
   });
   return el('div', { class: 'stack', style: 'gap:.35rem' },
-    slider('Musik', 'music'), slider('Effekte', 'sfx'), el('label', { class: 'row' }, mute, 'Alles stumm'));
+    slider(t('audio.music'), 'music'), slider(t('audio.sfx'), 'sfx'), el('label', { class: 'row' }, mute, t('audio.muteAll')));
 }
 
 export { audioControls };

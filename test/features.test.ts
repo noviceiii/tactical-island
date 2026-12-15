@@ -36,7 +36,7 @@ describe('ammunition', () => {
     g = act(g, 0, { type: 'endPhase' });
     const r = applyAction(g, 0, { type: 'attack', unitId: a.id, target: { x: 4, y: 3 } });
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/Munition/);
+    expect(r.error).toBe('err.noAmmo');
   });
   it('infinite ammo never runs out', () => {
     let g = emptyGame({ rules: { infiniteAmmo: true } });
@@ -215,7 +215,7 @@ describe('campaign', () => {
         map: getMap(m.mapId, m.opponents.length + 1, m.seed), seed: m.seed, fog: m.fog, turnLimit: m.turnLimit, rules: m.rules,
         players: [
           { name: 'Du', kind: 'human', startEnergy: m.playerEnergy },
-          ...m.opponents.map((o) => ({ name: o.name, kind: 'ai' as const, aiLevel: o.aiLevel, startEnergy: o.startEnergy })),
+          ...m.opponents.map((o, i) => ({ name: `AI ${i}`, kind: 'ai' as const, aiLevel: o.aiLevel, startEnergy: o.startEnergy })),
         ],
       });
       expect(g.players).toHaveLength(m.opponents.length + 1);

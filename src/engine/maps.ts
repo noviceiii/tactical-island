@@ -135,14 +135,13 @@ export interface MapInfo {
   /** Allowed player counts. */
   minPlayers: number;
   maxPlayers: number;
-  description: string;
 }
 
 export const MAP_LIST: MapInfo[] = [
-  { id: 'twin-reef', name: 'Zwillingsriff', minPlayers: 2, maxPlayers: 2, description: 'Zwei Inseln, verbunden durch eine schmale Landbrücke.' },
-  { id: 'four-winds', name: 'Vier Winde', minPlayers: 2, maxPlayers: 4, description: 'Vier Küsten rund um ein umkämpftes Flugfeld-Zentrum.' },
-  { id: 'split-isles', name: 'Getrennte Ufer', minPlayers: 2, maxPlayers: 2, description: 'Zwei Inseln ohne Landverbindung: Fähren und Kraniche entscheiden.' },
-  { id: 'random', name: 'Zufallsarchipel', minPlayers: 2, maxPlayers: 4, description: 'Prozedural erzeugte, symmetrische Inselwelt.' },
+  { id: 'twin-reef', name: 'Zwillingsriff', minPlayers: 2, maxPlayers: 2 },
+  { id: 'four-winds', name: 'Vier Winde', minPlayers: 2, maxPlayers: 4 },
+  { id: 'split-isles', name: 'Getrennte Ufer', minPlayers: 2, maxPlayers: 2 },
+  { id: 'random', name: 'Zufallsarchipel', minPlayers: 2, maxPlayers: 4 },
 ];
 
 export function getMap(id: string, players: number, seed: number): GameMap {

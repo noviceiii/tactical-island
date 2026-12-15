@@ -12,12 +12,13 @@
   --ok: #5fd68a;
   --radius: 14px;
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-  --font: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); }
+html:lang(ja) body { font-family: 'Segoe UI', system-ui, -apple-system, 'Hiragino Sans', 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', sans-serif; }
 body { overflow: hidden; -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; color: inherit; }
 #app { height: 100%; }
@@ -61,6 +62,7 @@ label { color: var(--muted); font-size: 0.85rem; }
 .hero svg { width: 64px; height: 64px; flex: none; }
 .hero h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: 0.02em; }
 .hero p { margin: 0.2rem 0 0; color: var(--muted); }
+.hero .lang-select { margin-left: auto; align-self: flex-start; }
 .cards { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1.2rem; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.3rem; box-shadow: var(--shadow); }
 .card h2 { margin: 0 0 0.3rem; font-size: 1.25rem; }

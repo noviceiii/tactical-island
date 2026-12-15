@@ -75,7 +75,7 @@ export class LocalSession implements Session {
     const before = this.state;
     const r = applyAction(before, player, action);
     if (!r.ok) {
-      this.onError?.(r.error ?? 'Ungültige Aktion.');
+      this.onError?.(r.error ?? 'err.invalidAction');
       return;
     }
     this.state = r.state;
@@ -224,7 +224,7 @@ export class OnlineSession implements Session {
         this.onUpdate?.({ view: msg.view, events: msg.events, viewer: msg.seat });
         break;
       case 'error':
-        if (msg.message === 'Sitzung nicht mehr gültig.') {
+        if (msg.message === 'err.sessionInvalid') {
           clearStoredSession();
           this.closed = true;
           this.ws?.close();

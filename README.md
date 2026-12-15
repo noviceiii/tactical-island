@@ -38,7 +38,9 @@ docker run -p 8080:8080 tactical-island
 
 Ein Zug besteht aus **Bewegungsphase** (bewegen, bauen) und **Angriffsphase** (jede Einheit greift einmal an). Ranger erobern Gebäude, wenn sie bis zum nächsten eigenen Zug darauf stehen. Wer das Hauptquartier verliert, scheidet aus. Die Hilfe im Spiel (`?`) erklärt Steuerung und Einheiten.
 
-**Einstellungen** (lokal und in der Online-Lobby): Spielmodus *nacheinander* oder *alle gleichzeitig*, unendliche Munition, unendlicher Treibstoff, 2–4 Spieler. Musik und Effekte sind im Menü und im Spiel regelbar.
+**Einstellungen** (lokal und in der Online-Lobby): Spielmodus *nacheinander* oder *alle gleichzeitig*, *alle gegen alle* oder *2er-Teams (Co-op)*, Siegbedingung *Hauptquartier* oder *Flagge erobern*, unendliche Munition, unendlicher Treibstoff, 2–4 Spieler. Musik und Effekte sind im Menü und im Spiel regelbar.
+
+**Sprachen:** Deutsch, Schweizerdeutsch, English, Français, Español, 中文, 日本語 (Auswahl oben rechts im Hauptmenü). Texte liegen in `src/client/i18n/`; `de.ts` definiert die Schlüssel, der Compiler erzwingt Vollständigkeit.
 
 **Logistik:** Angriffe verbrauchen Munition, Bewegung Treibstoff, Flugzeuge verbrauchen zusätzlich pro Zug. Eigene Gebäude und der Versorger füllen auf. Fähre und Kranich transportieren Bodentruppen über Wasser.
 
