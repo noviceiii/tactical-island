@@ -158,7 +158,152 @@ export const TRACKS: Record<string, Track> = {
     },
     arrangement: ['riff', 'riff', 'hook', 'breakdown', 'riff', 'hook'],
   },
+  // "Kupferkante" (Copper Edge): A minor, galloping riff with a harmonic-minor hook.
+  copper: {
+    id: 'copper',
+    title: 'Kupferkante',
+    bpm: 140,
+    sections: {
+      riff: {
+        name: 'Riff',
+        bars: 2,
+        guitar:
+          'A2/2 A2m/1 A2m/1 A2/2 A2m/1 A2m/1 C3/2 A2m/1 A2m/1 D3/2 C3/2 '
+          + 'A2/2 A2m/1 A2m/1 A2/2 A2m/1 A2m/1 E3/3 D3/1 C3/2 G2/2',
+        kick: 'x..x..x.x..x..x.',
+        snare: '....o.......o...',
+        hat: 'x.x.x.x.x.x.x.x.',
+        crash: 'o...............' + '................',
+      },
+      hook: {
+        name: 'Refrain',
+        bars: 4,
+        guitar:
+          'F2/8 F2m/1 F2m/1 F2/2 F2/4 '
+          + 'G2/8 G2m/1 G2m/1 G2/2 G2/4 '
+          + 'A2/8 A2m/1 A2m/1 A2/2 C3/4 '
+          + 'E2/8 E2m/1 E2m/1 E2/2 E2/4',
+        lead:
+          'C5/4 B4/2 A4/2 C5/4 D5/4 '
+          + 'E5/6 D5/2 C5/4 B4/4 '
+          + 'C5/4 B4/2 A4/2 E5/4 D5/2 C5/2 '
+          + 'B4/8 G#4/4 -/4',
+        kick: 'x.......x.x.....',
+        snare: '....o.......o...',
+        hat: 'x.x.x.x.x.x.x.x.',
+        crash: 'o...............' + '................' + 'o...............' + '................',
+      },
+      bridge: {
+        name: 'Bridge',
+        bars: 2,
+        guitar:
+          'A2m/1 A2m/1 A2m/1 A2m/1 G2m/1 G2m/1 G2m/1 G2m/1 F2m/1 F2m/1 F2m/1 F2m/1 E2/4 '
+          + 'A2/4 -/2 A2m/1 A2m/1 C3/2 B2/2 E2/4',
+        kick: 'x...x...x...x.x.',
+        snare: '....o.......o.oo',
+        hat: 'x...x...x...x...',
+      },
+    },
+    arrangement: ['riff', 'riff', 'hook', 'bridge', 'riff', 'hook'],
+  },
+  // "Leuchtfeuer" (Beacon): G major anthem, wide chorus to sing along.
+  beacon: {
+    id: 'beacon',
+    title: 'Leuchtfeuer',
+    bpm: 124,
+    sections: {
+      riff: {
+        name: 'Riff',
+        bars: 2,
+        guitar:
+          'G2/3 G2m/1 G2m/1 G2m/1 B2/2 C3/3 B2/1 A2/2 G2/2 '
+          + 'E2/3 E2m/1 E2m/1 E2m/1 G2/2 D3/4 C3/2 B2/2',
+        kick: 'x.......x.x.....',
+        snare: '....o.......o...',
+        hat: 'x.x.x.x.x.x.x.x.',
+        crash: 'o...............' + '................',
+      },
+      verse: {
+        name: 'Strophe',
+        bars: 2,
+        guitar:
+          'G2m/1 G2m/1 G2m/1 G2m/1 G2m/1 G2m/1 A2/2 B2m/1 B2m/1 B2m/1 B2m/1 B2m/1 B2m/1 A2/2 '
+          + 'C3m/1 C3m/1 C3m/1 C3m/1 C3m/1 C3m/1 B2/2 A2/4 D3/4',
+        kick: 'x.....x.x.......',
+        snare: '....o.......o...',
+        hat: 'x...x...x...x...',
+      },
+      hook: {
+        name: 'Refrain',
+        bars: 4,
+        guitar:
+          'G2/8 G2m/1 G2m/1 G2/2 G2/4 '
+          + 'D3/8 D3m/1 D3m/1 D3/2 D3/4 '
+          + 'E2/8 E2m/1 E2m/1 E2/2 E2/4 '
+          + 'C3/8 C3m/1 C3m/1 C3/2 D3/4',
+        lead:
+          'D5/4 B4/2 D5/2 G5/6 -/2 '
+          + 'F#5/4 E5/2 D5/2 A4/8 '
+          + 'B4/2 D5/2 E5/4 G5/2 E5/2 D5/4 '
+          + 'C5/4 B4/2 A4/2 G4/8',
+        kick: 'x...x...x...x...',
+        snare: '....o.......o...',
+        hat: 'x.x.x.x.x.x.x.x.',
+        crash: 'o...............' + '................' + 'o...............' + '................',
+      },
+    },
+    arrangement: ['riff', 'verse', 'riff', 'hook', 'verse', 'hook'],
+  },
+  // "Sturmwarnung" (Storm Warning): E minor, fast punk drive with a gang-chant hook.
+  storm: {
+    id: 'storm',
+    title: 'Sturmwarnung',
+    bpm: 164,
+    sections: {
+      riff: {
+        name: 'Riff',
+        bars: 2,
+        guitar:
+          'E2m/1 E2m/1 E2m/1 E2m/1 G2/2 E2m/1 E2m/1 A2/2 E2m/1 E2m/1 Bb2/2 A2/2 '
+          + 'E2m/1 E2m/1 E2m/1 E2m/1 G2/2 E2m/1 E2m/1 D3/2 C3/2 B2/4',
+        kick: 'x...x.x.x...x.x.',
+        snare: '....o.......o...',
+        hat: 'xxxxxxxxxxxxxxxx',
+        crash: 'o...............' + '................',
+      },
+      hook: {
+        name: 'Refrain',
+        bars: 4,
+        guitar:
+          'C3/4 C3m/1 C3m/1 C3m/1 C3m/1 D3/4 D3m/1 D3m/1 D3m/1 D3m/1 '
+          + 'E2/4 E2m/1 E2m/1 E2m/1 E2m/1 E2/8 '
+          + 'C3/4 C3m/1 C3m/1 C3m/1 C3m/1 D3/4 D3m/1 D3m/1 D3m/1 D3m/1 '
+          + 'B2/4 B2m/1 B2m/1 B2m/1 B2m/1 B2/8',
+        lead:
+          'G4/2 G4/2 A4/2 B4/2 D5/4 B4/4 '
+          + 'A4/2 G4/2 E4/4 -/8 '
+          + 'G4/2 G4/2 A4/2 B4/2 E5/4 D5/4 '
+          + 'F#5/4 E5/2 D5/2 B4/8',
+        kick: 'x.x.x.x.x.x.x.x.',
+        snare: '....o.......o...',
+        hat: 'x.x.x.x.x.x.x.x.',
+        crash: 'o...............' + '................' + 'o...............' + '................',
+      },
+      breakdown: {
+        name: 'Breakdown',
+        bars: 2,
+        guitar: 'E2/2 -/2 E2/2 -/2 G2/2 -/2 F#2/4 E2/2 -/2 E2/2 -/2 A2/2 Bb2/2 B2/4',
+        kick: 'x...x...x...x...',
+        snare: '........o.......',
+        hat: 'x...x...x...x...',
+      },
+    },
+    arrangement: ['riff', 'riff', 'hook', 'breakdown', 'riff', 'hook', 'hook'],
+  },
 };
+
+/** Playlist order for the "next track" button. */
+export const TRACK_ORDER = ['menu', 'battle', 'copper', 'beacon', 'storm'] as const;
 
 /** Checks that every line of a track fills its section exactly; returns problems found. */
 export function validateTrack(track: Track): string[] {

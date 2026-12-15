@@ -46,11 +46,6 @@ export function unitById(state: GameState, id: number): Unit | undefined {
   return allUnits(state).find((u) => u.id === id);
 }
 
-/** The transport carrying `unitId`, if any. */
-export function carrierOf(state: GameState, unitId: number): Unit | undefined {
-  return state.units.find((u) => u.cargo?.some((c) => c.id === unitId));
-}
-
 /** True when players `a` and `b` are on the same team (a player is allied with itself). */
 export function allied(state: GameState, a: number | null, b: number | null): boolean {
   if (a === null || b === null) return false;
@@ -74,13 +69,6 @@ export function capturable(state: GameState, player: number, b: Building | undef
 /** The flag carried by `unitId`, if any. */
 export function flagOf(state: GameState, unitId: number): GameState['flags'][number] | undefined {
   return state.flags.find((f) => f.carrier === unitId);
-}
-
-/** Where a flag is now: its home, the carrier's position, or null when the carrier is hidden. */
-export function flagPosition(state: GameState, flag: GameState['flags'][number]): Coord | null {
-  if (flag.carrier === null) return flag.home;
-  const u = unitById(state, flag.carrier);
-  return u ? { x: u.x, y: u.y } : null;
 }
 
 /** Whether `player` may act right now (their turn, or simultaneous and not yet ready). */

@@ -164,5 +164,14 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 | D-06 | Phasenwechsel-Button als Raketenknopf mit Warnstreifen-Ring; Rundenbanner als Funkspruch. |
 | D-07 | Overlays: Reichweite Honig gestrichelt, Ziele mit Fadenkreuz, Pfad orange, Nebel schraffiert. |
 
+### 7.y Erweiterungen v0.4
+| ID | Anforderung | Nachweis |
+|---|---|---|
+| E-01 | Knopf «Nächstes Stück» im Menü und im Spiel | e2e |
+| E-02 | Drei weitere eigene Rockstücke (Kupferkante, Leuchtfeuer, Sturmwarnung) | `test/music.test.ts`, e2e Pegel |
+| E-03 | Start- und Gefechtsmusik in der Audio-Kachel wählbar, Wiedergabe «immer dasselbe Stück» oder «alle nacheinander», gespeichert | e2e |
+| E-04 | Lehrgang: geführte Partie, erklärt Akte, Bewegen, alle Einheiten, alle Gebäude, Bauen, Angreifen, Zugende; praktische Schritte gehen beim Ausführen weiter; 7 Sprachen | `test/tutorial.test.ts`, e2e |
+| E-05 | Aufgeben per 🏳-Knopf oder Taste G, immer mit Rückfrage | e2e |
+
 ## 8 Ausserhalb des Umfangs
 Accounts/Ranglisten, Persistenz über Serverneustarts, Karteneditor.

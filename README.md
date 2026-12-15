@@ -42,6 +42,12 @@ Ein Zug besteht aus **Bewegungsphase** (bewegen, bauen) und **Angriffsphase** (j
 
 **Einstellungen** (lokal und in der Online-Lobby): Spielmodus *nacheinander* oder *alle gleichzeitig*, *alle gegen alle* oder *2er-Teams (Co-op)*, Siegbedingung *Hauptquartier* oder *Flagge erobern*, unendliche Munition, unendlicher Treibstoff, 2–4 Spieler. Musik und Effekte sind im Menü und im Spiel regelbar.
 
+**Lehrgang:** Im Menü führt «Lehrgang starten» in einer echten Partie Schritt für Schritt durch Einheiten, Gebäude, Bauen und Angreifen.
+
+**Musik:** Fünf eigene Rockstücke. In der Audio-Kachel wählst du Start- und Gefechtsmusik und ob ein Stück wiederholt oder alle nacheinander gespielt werden; ⏭ springt zum nächsten Stück.
+
+**Aufgeben:** 🏳-Knopf oben rechts oder Taste `G`, mit Rückfrage.
+
 **Sprachen:** Deutsch, Schweizerdeutsch, English, Français, Español, 中文, 日本語 (Auswahl oben rechts im Hauptmenü). Texte liegen in `src/client/i18n/`; `de.ts` definiert die Schlüssel, der Compiler erzwingt Vollständigkeit.
 
 **Logistik:** Angriffe verbrauchen Munition, Bewegung Treibstoff, Flugzeuge verbrauchen zusätzlich pro Zug. Eigene Gebäude und der Versorger füllen auf. Fähre und Kranich transportieren Bodentruppen über Wasser.

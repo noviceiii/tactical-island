@@ -196,6 +196,29 @@ label { color: var(--ink-soft); font-size: 0.88rem; font-weight: 500; }
 .prod-item small { color: var(--ink-soft); display: block; font-size: 0.75rem; font-weight: 400; }
 .cost { color: #8a5a00; font-weight: 700; }
 
+/* Tutorial coach: a mint-tabbed training sheet on the left. */
+.coach {
+  position: absolute; left: 16px; top: 112px; width: 340px; max-height: calc(100% - 340px); overflow: auto; z-index: 4;
+  background-color: var(--paper); color: var(--ink); border-radius: 0 18px 18px 18px; padding: 0.9rem 1.1rem 1rem;
+  background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgba(80, 120, 180, 0.12) 27px 28px);
+  box-shadow: 0 6px 0 var(--paper-dark), var(--shadow); border-top: 6px solid var(--mint); font-size: 0.9rem;
+}
+.coach-tab { font-family: var(--font-type); font-size: 0.78rem; color: var(--mint-dark); letter-spacing: 0.08em; }
+.coach h3 { margin: 0.2rem 0 0.4rem; font-size: 1.2rem; font-weight: 700; }
+.coach p { margin: 0 0 0.6rem; line-height: 1.45; }
+.coach-task {
+  font-family: var(--font-type); color: var(--rocket-dark); background: #ffe2d6; border: 2px dashed var(--rocket);
+  border-radius: 10px; padding: 0.35rem 0.55rem;
+}
+.coach-list { display: grid; gap: 0.35rem; margin: 0.2rem 0 0.7rem; }
+.coach-item { display: grid; grid-template-columns: 36px 1fr; gap: 0.55rem; align-items: start; padding: 0.3rem 0.4rem; border-radius: 10px; background: rgba(255, 255, 255, 0.55); }
+.coach-item b { display: block; }
+.coach-item small { display: block; color: #8a5a00; font-weight: 600; font-size: 0.75rem; }
+.coach-item span { display: block; color: var(--ink-soft); font-size: 0.8rem; line-height: 1.35; }
+.coach-actions { justify-content: space-between; }
+.coach .btn:not(.primary) { background: #efe0bd; color: var(--ink-soft); border-color: var(--paper-edge); box-shadow: 0 3px 0 var(--paper-edge); }
+.track-title { font-family: var(--font-type); color: var(--ink-soft); font-size: 0.88rem; }
+
 /* Bottom bar: violet pill and the hazard-ringed launch button. */
 .bottom-bar { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 1rem; align-items: center; z-index: 2; }
 .bottom-bar .btn { padding: 0.7rem 1.3rem; border-radius: 999px; font-size: 1rem; }
@@ -267,6 +290,7 @@ label { color: var(--ink-soft); font-size: 0.88rem; font-weight: 500; }
 @media (max-width: 820px) {
   .side-wrap { top: auto; bottom: 96px; right: 8px; left: 8px; width: auto; max-height: 38vh; }
   .log, .radar { display: none; }
+  .coach { left: 8px; right: 8px; width: auto; top: 70px; max-height: 40vh; }
   .hud-top { top: 6px; border-radius: 14px; }
   .hud-menu { top: auto; bottom: 16px; right: 8px; }
   .bottom-bar { left: 8px; transform: none; gap: 0.5rem; }

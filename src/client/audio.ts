@@ -1,7 +1,7 @@
 // Web Audio synthesis: distorted rock guitar, bass, lead, drums and sound effects.
 // Everything is generated at runtime; no audio files are shipped.
 
-import { TRACKS, midiToFreq, parseDrums, parseLine, type NoteEvent, type Section, type Track } from './music.js';
+import { TRACKS, TRACK_ORDER, midiToFreq, parseDrums, parseLine, type NoteEvent, type Section, type Track } from './music.js';
 
 export type SfxName =
   | 'select' | 'move' | 'shot' | 'cannon' | 'explosion' | 'capture' | 'produce'
@@ -11,20 +11,34 @@ export interface AudioSettings {
   music: number;
   sfx: number;
   muted: boolean;
+  /** Soundtrack for the start screen. */
+  menuTrack: string;
+  /** Soundtrack for battles. */
+  battleTrack: string;
+  /** repeat: loop the chosen track; sequence: continue through the playlist. */
+  playMode: PlayMode;
 }
+
+export type PlayMode = 'repeat' | 'sequence';
+
+export type Scene = 'menu' | 'battle';
 
 const STORE_KEY = 'tactical-island.audio';
 
 function loadSettings(): AudioSettings {
   try {
     const v = JSON.parse(localStorage.getItem(STORE_KEY) ?? '') as Partial<AudioSettings>;
+    const track = (id: unknown, fallback: string): string => (typeof id === 'string' && id in TRACKS ? id : fallback);
     return {
       music: typeof v.music === 'number' ? Math.min(1, Math.max(0, v.music)) : 0.55,
       sfx: typeof v.sfx === 'number' ? Math.min(1, Math.max(0, v.sfx)) : 0.8,
       muted: v.muted === true,
+      menuTrack: track(v.menuTrack, 'menu'),
+      battleTrack: track(v.battleTrack, 'battle'),
+      playMode: v.playMode === 'sequence' ? 'sequence' : 'repeat',
     };
   } catch {
-    return { music: 0.55, sfx: 0.8, muted: false };
+    return { music: 0.55, sfx: 0.8, muted: false, menuTrack: 'menu', battleTrack: 'battle', playMode: 'repeat' };
   }
 }
 
@@ -396,17 +410,46 @@ export class AudioEngine {
     this.sfxOut.gain.setTargetAtTime(s * s, t, 0.05);
   }
 
+  /** Called whenever the selected soundtrack changes (for UI labels). */
+  readonly trackListeners = new Set<() => void>();
+
   /** Plays a soundtrack in a loop (crossfading from the current one). */
-  music(id: 'menu' | 'battle' | null): void {
+  music(id: string | null): void {
     if (id === this.wanted) return;
     this.wanted = id;
     this.stopTrack();
     if (id && this.ctx) this.startTrack(id);
+    for (const fn of this.trackListeners) fn();
+  }
+
+  private currentScene: Scene | null = null;
+
+  /** Plays the soundtrack the player chose for this scene. */
+  scene(kind: Scene): void {
+    this.currentScene = kind;
+    this.music(kind === 'menu' ? this.settings.menuTrack : this.settings.battleTrack);
+  }
+
+  /** Stores the soundtrack for a scene and plays it at once if that scene is showing. */
+  chooseTrack(kind: Scene, id: string): void {
+    if (!(id in TRACKS)) return;
+    this.update(kind === 'menu' ? { menuTrack: id } : { battleTrack: id });
+    if (this.currentScene === kind) {
+      this.unlock();
+      this.music(id);
+    }
+  }
+
+  /** Switches to the next soundtrack of the playlist. */
+  nextTrack(): void {
+    const i = TRACK_ORDER.indexOf((this.wanted ?? 'menu') as (typeof TRACK_ORDER)[number]);
+    this.unlock();
+    this.music(TRACK_ORDER[(i + 1) % TRACK_ORDER.length]!);
   }
 
   private startTrack(id: string): void {
     const ctx = this.ctx;
-    const track = TRACKS[id];
+    let track = TRACKS[id];
     if (!ctx || !track || !this.musicOut) return;
     this.track = track;
     const out = ctx.createGain();
@@ -414,13 +457,27 @@ export class AudioEngine {
     out.gain.exponentialRampToValueAtTime(1, ctx.currentTime + 1.5);
     out.connect(this.musicOut);
     const buses = createBuses(ctx, out);
-    const prepared = track.arrangement.map((name) => prepare(track.sections[name]!));
+    const prepareAll = (tr: Track): PreparedSection[] => tr.arrangement.map((name) => prepare(tr.sections[name]!));
+    let prepared = prepareAll(track);
     let index = 0;
     let next = ctx.currentTime + 0.1;
     const tick = (): void => {
       // Schedule whole sections slightly ahead of time.
       while (next < ctx.currentTime + 0.6) {
-        next += scheduleSection(ctx, buses, prepared[index % prepared.length]!, next, track.bpm);
+        if (index >= prepared.length) {
+          index = 0;
+          if (this.settings.playMode === 'sequence') {
+            // Continue seamlessly with the next track of the playlist.
+            const pos = TRACK_ORDER.indexOf(track!.id as (typeof TRACK_ORDER)[number]);
+            const nextId = TRACK_ORDER[(pos + 1) % TRACK_ORDER.length]!;
+            track = TRACKS[nextId]!;
+            prepared = prepareAll(track);
+            this.track = track;
+            this.wanted = nextId;
+            for (const fn of this.trackListeners) fn();
+          }
+        }
+        next += scheduleSection(ctx, buses, prepared[index]!, next, track!.bpm);
         index++;
       }
     };
@@ -441,8 +498,9 @@ export class AudioEngine {
     this.track = null;
   }
 
+  /** Title of the selected soundtrack, also before audio is unlocked. */
   get trackTitle(): string | null {
-    return this.track?.title ?? null;
+    return this.track?.title ?? (this.wanted ? TRACKS[this.wanted]?.title ?? null : null);
   }
 
   sfx(name: SfxName): void {
