@@ -55,6 +55,8 @@ Als Umgebungsvariablen nach `sudo` angeben, z. B. `sudo TI_HTTP_PORT=9000 ./scri
 | `TI_DIR` | `/opt/tactical-island` | Installationsordner |
 | `TI_USER` | `tactical` | Service-Benutzer |
 | `TI_NODE_MAJOR` | `26` | Node-Hauptversion, falls Node installiert werden muss |
+| `TI_DEPLOY_HOOK` | `0` | `1` richtet den GitHub-Webhook `deploy.php` ein (siehe unten) |
+| `TI_DEPLOY_BRANCH` | aktueller Branch | Branch, dessen Pushes deployt werden |
 
 Beim Update dieselben Variablen wieder angeben.
 
@@ -68,6 +70,28 @@ sudo ./scripts/install-ubuntu.sh
 
 Laufende Online-Partien gehen beim Neustart des Servers verloren.
 
+## Automatisches Deployment (deploy.php)
+
+Mit `TI_DEPLOY_HOOK=1` wird bei jedem Push auf den gewählten Branch automatisch aktualisiert. Voraussetzung: Apache führt PHP aus (mod_php oder php-fpm) und der Server ist für GitHub erreichbar.
+
+| Teil | Aufgabe |
+|---|---|
+| `deploy.php` | Unter `/deploy.php` erreichbar. Prüft die GitHub-Signatur (HMAC SHA-256), Event `push` und Branch, schreibt dann nur eine Auftragsdatei. PHP führt keine Befehle aus und braucht kein sudo |
+| `/etc/tactical-island/deploy.ini` | Secret, Branch, Pfad der Auftragsdatei (nur root und www-data lesbar, nicht im Repo) |
+| `tactical-island-deploy.path` | systemd beobachtet die Auftragsdatei und startet `tactical-island-deploy.service` |
+| `/etc/tactical-island/deploy.sh` | `git fetch` + `git merge --ff-only` als Besitzer des Checkouts, danach dieses Skript mit denselben Einstellungen |
+
+Einrichtung bei GitHub: Repository → *Settings* → *Webhooks* → *Add webhook*
+
+| Feld | Wert |
+|---|---|
+| Payload URL | `https://<öffentliche-adresse>/deploy.php` |
+| Content type | `application/json` |
+| Secret | Ausgabe von `sudo grep secret /etc/tactical-island/deploy.ini` |
+| Events | *Just the push event* |
+
+Deploy-Log: `journalctl -u tactical-island-deploy -f`. Manuell auslösen: `sudo systemctl start tactical-island-deploy`. Lokale Änderungen im Checkout verhindern das Deployment (`--ff-only`), statt sie zu überschreiben.
+
 ## Betrieb
 
 | Zweck | Befehl |
@@ -78,7 +102,7 @@ Laufende Online-Partien gehen beim Neustart des Servers verloren.
 | Neustart | `sudo systemctl restart tactical-island` |
 | Entfernen | `sudo ./scripts/install-ubuntu.sh --uninstall` |
 
-`--uninstall` entfernt Service, Apache-Site und den Benutzer `tactical`. Bei einer Kopie wird der Inhalt von `TI_DIR` gelöscht, bei einem Repository im Zielordner nur `node_modules` und `dist`. Dieselben Variablen wie bei der Installation angeben. Node.js und Apache bleiben installiert.
+`--uninstall` entfernt Service, Webhook, Apache-Site und den Benutzer `tactical`. Bei einer Kopie wird der Inhalt von `TI_DIR` gelöscht, bei einem Repository im Zielordner nur `node_modules` und `dist`. Dieselben Variablen wie bei der Installation angeben. Node.js und Apache bleiben installiert.
 
 ## Fehlerbehebung
 
