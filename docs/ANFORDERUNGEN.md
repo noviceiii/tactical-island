@@ -89,7 +89,7 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 |---|---|
 | N-01 | TypeScript (strict), reine deterministische Engine ohne DOM/Node-Abhängigkeit, von Client und Server genutzt. |
 | N-02 | Automatisierte Tests (Vitest) für Engine, KI, Server-Protokoll; CI auf GitHub Actions (Typecheck, Tests, Build). |
-| N-03 | Grafik prozedural (Canvas 2D), keine fremden Assets → keine Lizenzfragen. |
+| N-03 | Grafik prozedural (Canvas 2D), keine fremden Bild-Assets. Schriften Fredoka (OFL-1.1) und Special Elite (Apache-2.0) selbst gehostet via @fontsource, keine externen Requests. |
 | N-04 | Ein Node-Prozess liefert Client und WebSocket aus; Docker-Image. |
 | N-05 | Eingaben serverseitig validiert (Nachrichtengrösse, Typen, Rate-Limit). |
 | N-06 | Flüssiges Schwenken/Zoomen (Ziel 60 fps; Rendering nur sichtbarer Felder, Sprite-Cache). Nicht gemessen. |
@@ -152,6 +152,17 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 | Teams: Zuteilung, keine Angriffe auf Verbündete, Durchziehen, geteilte Sicht, Teamsieg, KI-Teamspiel ohne Angriffe auf Verbündete; CTF: Flaggen, HQ nicht eroberbar, Aufnahme, Heimkehr, Sieg, KI holt Flaggen | `test/modes.test.ts` |
 | Sprachkataloge vollständig, Platzhalter gleich, alle Einheiten/Karten/Missionen/Fehlercodes abgedeckt | `test/i18n.test.ts` |
 | Browser: Musik hörbar und ohne Übersteuerung, Kampagnen-Briefing, gleichzeitige Partie, Teams + CTF, alle 7 Sprachen, Sprache bleibt nach Reload | `scripts/e2e.mjs` |
+
+### 7.x Grafikstil «Plüsch-Kommando» (v0.3)
+| ID | Anforderung |
+|---|---|
+| D-01 | Grundton Nachtviolett `#14101f` mit Sternsprenkeln; Akzente Raketenorange `#ff6b3d`, Mint `#49c6b6`, Honig `#f7b733`, Papier `#f3e6c8`. |
+| D-02 | Hexfelder als Filzflicken mit Nahtstich, keine Gitterlinien; Strassen als genähtes Band. |
+| D-03 | Einheiten als Abzeichen mit Bärenohren; Fraktionen zusätzlich über die Form des inneren Nahtrings unterscheidbar (Farbsehschwäche). |
+| D-04 | Seitenpanel als Geheimakte: Reiter «AKTE nn-X», Büroklammer, Polaroid-Porträt, Stempel, Anzeigen für Stärke, Munition, Treibstoff, Erfahrung. |
+| D-05 | Ereignisprotokoll als abgehörter Funk (Schreibmaschinenschrift), Minikarte als rundes Radar mit Sweep. |
+| D-06 | Phasenwechsel-Button als Raketenknopf mit Warnstreifen-Ring; Rundenbanner als Funkspruch. |
+| D-07 | Overlays: Reichweite Honig gestrichelt, Ziele mit Fadenkreuz, Pfad orange, Nebel schraffiert. |
 
 ## 8 Ausserhalb des Umfangs
 Accounts/Ranglisten, Persistenz über Serverneustarts, Karteneditor.

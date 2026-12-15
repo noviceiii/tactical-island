@@ -1,5 +1,11 @@
 // App shell: main menu, local game setup, online lobby and the game screen.
 
+// Self-hosted web fonts (OFL-1.1 / Apache-2.0); bundled by Vite, no external requests.
+import '@fontsource/fredoka/400.css';
+import '@fontsource/fredoka/500.css';
+import '@fontsource/fredoka/600.css';
+import '@fontsource/fredoka/700.css';
+import '@fontsource/special-elite/400.css';
 import { MISSIONS, isUnlocked, type Mission } from '../engine/campaign.js';
 import { MAP_LIST } from '../engine/maps.js';
 import { DEFAULT_RULES, type AiLevel, type GameRules, type PlayerSetup } from '../engine/types.js';
