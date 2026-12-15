@@ -37,8 +37,8 @@ function setupTwoHumans(): { host: FakeConn; guest: FakeConn; code: string } {
 describe('protocol validation', () => {
   it('accepts valid and rejects malformed messages', () => {
     expect(parseClientMessage('{"t":"setOptions","mapId":"x","fog":true,"players":2,"rules":{"turnMode":"now","infiniteAmmo":true,"infiniteFuel":true}}')).toBeNull();
-    expect(parseClientMessage('{"t":"create","name":"Oli","players":3}')).toEqual({ t: 'create', name: 'Oli', players: 3 });
-    expect(parseClientMessage('{"t":"create","name":"Oli","players":9}')).toBeNull();
+    expect(parseClientMessage('{"t":"create","name":"Ada","players":3}')).toEqual({ t: 'create', name: 'Ada', players: 3 });
+    expect(parseClientMessage('{"t":"create","name":"Ada","players":9}')).toBeNull();
     expect(parseClientMessage('not json')).toBeNull();
     expect(parseClientMessage('{"t":"action","action":{"type":"move","unitId":1,"to":{"x":-1,"y":0}}}')).toBeNull();
     expect(parseClientMessage('{"t":"action","action":{"type":"produce","at":{"x":1,"y":1},"unitType":"nuke"}}')).toBeNull();
