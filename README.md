@@ -1,1 +1,61 @@
-# tactical-island
+# Tactical Island
+
+Rundenbasiertes Hex-Strategiespiel im Browser für 1 bis 4 Spieler. Jeder Platz wird wahlweise von einem Menschen oder vom Computer gespielt, lokal (Solo/Hotseat) oder online.
+
+Das Spielprinzip ist vom Genre klassischer Insel-Strategiespiele der frühen 1990er-Jahre inspiriert (getrennte Bewegungs- und Angriffsphase, Gelände, Veteranen, Eroberung). Namen, Einheiten, Karten und Grafik sind eigenständig; alle Grafiken werden zur Laufzeit prozedural gezeichnet.
+
+![Spielszene](docs/screenshots/spiel.png)
+
+## Schnellstart
+
+```bash
+npm install
+npm run build
+npm start            # http://localhost:8080
+```
+
+Entwicklung mit Hot Reload (Client auf :5173, Server auf :8080):
+
+```bash
+npm run dev
+```
+
+Docker:
+
+```bash
+docker build -t tactical-island .
+docker run -p 8080:8080 tactical-island
+```
+
+## Spielen
+
+| Modus | Ablauf |
+|---|---|
+| Solo | Hauptmenü → *Lokales Spiel*, Platz 1 Mensch, übrige Computer |
+| Hotseat | Mehrere Plätze auf *Mensch*; bei Nebel des Krieges erscheint zwischen den Zügen ein Übergabebildschirm |
+| Online | *Raum erstellen*, Code oder Link teilen, Mitspieler treten mit *Beitreten* bei; offene Plätze können auch mit KI besetzt werden |
+
+Ein Zug besteht aus **Bewegungsphase** (bewegen, bauen) und **Angriffsphase** (jede Einheit greift einmal an). Ranger erobern Gebäude, wenn sie bis zum nächsten eigenen Zug darauf stehen. Wer das Hauptquartier verliert, scheidet aus. Die Hilfe im Spiel (`?`) erklärt Steuerung und Einheiten.
+
+## Architektur
+
+| Pfad | Inhalt |
+|---|---|
+| `src/engine` | Reine, deterministische Spiellogik (Regeln, Karten, KI); ohne DOM- oder Node-Abhängigkeit |
+| `src/shared` | WebSocket-Protokoll mit Laufzeitvalidierung |
+| `src/server` | Node-HTTP-Server + WebSocket (`/ws`), autoritative Räume, KI-Züge serverseitig |
+| `src/client` | Vite-Client: Canvas-Renderer, prozedurale Sprites, UI |
+| `test` | Vitest: Engine, KI, Server/Protokoll |
+| `scripts/e2e.mjs` | Browser-Smoke-Test (Chrome/Playwright) |
+
+Der Server validiert jede Aktion mit derselben Engine wie der Client und schickt jedem Spieler nur seine Sicht (Nebel des Krieges). Zufall (Schadensstreuung) läuft über einen Seed im Spielzustand; Partien sind reproduzierbar.
+
+## Qualitätssicherung
+
+```bash
+npm run typecheck
+npm test
+npm run build && npm run e2e   # benötigt Chrome (CHROME_PATH)
+```
+
+Anforderungen und Recherche: [docs/ANFORDERUNGEN.md](docs/ANFORDERUNGEN.md).

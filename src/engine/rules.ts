@@ -1,0 +1,613 @@
+// Core rules. All functions are pure with respect to their inputs:
+// applyAction clones the state before changing it.
+
+import {
+  BLOCKED, BUILDINGS, MAX_HP, REPAIR_COST_FACTOR, REPAIR_HP, START_ENERGY, DEFAULT_TURN_LIMIT,
+  TERRAIN, UNITS, VETERAN_BONUS, veteranLevel, type UnitDef, type UnitType,
+} from './data.js';
+import { distance, neighbours, ring, sameCoord, type Coord } from './hex.js';
+import { inBounds, tileAt } from './maps.js';
+import { nextRandom } from './rng.js';
+import type {
+  Action, ActionResult, GameConfig, GameEvent, GameMap, GameState, Tile, Unit,
+} from './types.js';
+
+export const BUILDING_VISION = 2;
+export const DAMAGE_VARIANCE = 0.1;
+
+// ---------------------------------------------------------------------------
+// Basic queries
+
+export function tileIndex(map: GameMap, c: Coord): number {
+  return c.y * map.width + c.x;
+}
+
+export function indexToCoord(map: GameMap, index: number): Coord {
+  return { x: index % map.width, y: Math.floor(index / map.width) };
+}
+
+export function unitAt(state: GameState, c: Coord): Unit | undefined {
+  return state.units.find((u) => u.x === c.x && u.y === c.y);
+}
+
+export function unitById(state: GameState, id: number): Unit | undefined {
+  return state.units.find((u) => u.id === id);
+}
+
+export function moveCost(tile: Tile, def: UnitDef): number {
+  if (tile.building) {
+    if (def.moveType === 'sea') return BUILDINGS[tile.building.type].seaAccess ? 1 : BLOCKED;
+    return 1;
+  }
+  return TERRAIN[tile.terrain].moveCost[def.moveType];
+}
+
+export function coverAt(tile: Tile, def: UnitDef): number {
+  if (def.domain === 'air') return 0;
+  if (tile.building) return BUILDINGS[tile.building.type].cover;
+  return TERRAIN[tile.terrain].cover;
+}
+
+export function canTarget(attacker: UnitDef, defender: UnitDef): boolean {
+  return attacker.attack[defender.armor] > 0;
+}
+
+export interface ReachNode {
+  cost: number;
+  prev: number;
+  /** False when the tile is occupied by a friendly unit (may pass, not stop). */
+  canStop: boolean;
+}
+
+/**
+ * Dijkstra over the movement graph. Enemy units block, own units can be passed.
+ * Only units present in `state.units` are considered, so calling this on a
+ * player view naturally ignores hidden enemies.
+ */
+export function reachable(state: GameState, unit: Unit): Map<number, ReachNode> {
+  const def = UNITS[unit.type];
+  const map = state.map;
+  const occupant = new Map<number, Unit>();
+  for (const u of state.units) occupant.set(tileIndex(map, u), u);
+
+  const start = tileIndex(map, unit);
+  const result = new Map<number, ReachNode>([[start, { cost: 0, prev: -1, canStop: true }]]);
+  const open: number[] = [start];
+  while (open.length > 0) {
+    // Small maps: a linear scan for the minimum is fast enough and simple.
+    let bestI = 0;
+    for (let i = 1; i < open.length; i++) {
+      if (result.get(open[i]!)!.cost < result.get(open[bestI]!)!.cost) bestI = i;
+    }
+    const current = open.splice(bestI, 1)[0]!;
+    const node = result.get(current)!;
+    for (const n of neighbours(indexToCoord(map, current))) {
+      if (!inBounds(map, n)) continue;
+      const ni = tileIndex(map, n);
+      const cost = node.cost + moveCost(map.tiles[ni]!, def);
+      if (cost > def.move) continue;
+      const occ = occupant.get(ni);
+      if (occ && occ.owner !== unit.owner) continue;
+      const existing = result.get(ni);
+      if (existing && existing.cost <= cost) continue;
+      result.set(ni, { cost, prev: current, canStop: !occ });
+      if (!existing) open.push(ni);
+    }
+  }
+  return result;
+}
+
+export function pathTo(map: GameMap, nodes: Map<number, ReachNode>, target: number): Coord[] {
+  const path: Coord[] = [];
+  let cur = target;
+  let guard = 0;
+  while (cur !== -1 && guard++ < 10000) {
+    path.push(indexToCoord(map, cur));
+    const node = nodes.get(cur);
+    if (!node) return [];
+    cur = node.prev;
+  }
+  return path.reverse();
+}
+
+/** Coordinates the unit could attack from `from` (default: its position), given the units in `state`. */
+export function attackTargets(state: GameState, unit: Unit, from: Coord = unit): Unit[] {
+  const def = UNITS[unit.type];
+  return state.units.filter((t) => {
+    if (t.owner === unit.owner) return false;
+    const d = distance(from, t);
+    return d >= def.minRange && d <= def.maxRange && canTarget(def, UNITS[t.type]);
+  });
+}
+
+export function unitCanAttackNow(state: GameState, unit: Unit): boolean {
+  const def = UNITS[unit.type];
+  if (unit.attacked) return false;
+  if (def.indirect && unit.moved) return false;
+  return attackTargets(state, unit).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Combat
+
+export interface DamageForecast {
+  min: number;
+  max: number;
+  expected: number;
+}
+
+function rawDamage(attacker: Unit, defender: Unit, defenderTile: Tile): number {
+  const a = UNITS[attacker.type];
+  const d = UNITS[defender.type];
+  const base = (a.attack[d.armor] / 100) * MAX_HP;
+  const hpFactor = attacker.hp / MAX_HP;
+  const vetA = 1 + VETERAN_BONUS * veteranLevel(attacker.xp);
+  const vetD = 1 + VETERAN_BONUS * veteranLevel(defender.xp);
+  return base * hpFactor * (vetA / vetD) * (1 - coverAt(defenderTile, d)) * d.toughness;
+}
+
+function clampDamage(value: number, defender: Unit): number {
+  return Math.max(0, Math.min(defender.hp, Math.round(value)));
+}
+
+export function forecastDamage(state: GameState, attacker: Unit, defender: Unit): DamageForecast {
+  const tile = tileAt(state.map, defender)!;
+  const raw = rawDamage(attacker, defender, tile);
+  return {
+    min: clampDamage(raw * (1 - DAMAGE_VARIANCE), defender),
+    max: clampDamage(raw * (1 + DAMAGE_VARIANCE), defender),
+    expected: clampDamage(raw, defender),
+  };
+}
+
+/** Whether `defender` strikes back after being attacked by `attacker` (if it survives). */
+export function canCounter(attacker: Unit, defender: Unit): boolean {
+  const a = UNITS[attacker.type];
+  const d = UNITS[defender.type];
+  if (a.indirect || d.indirect) return false;
+  return distance(attacker, defender) === 1 && canTarget(d, a);
+}
+
+// ---------------------------------------------------------------------------
+// Visibility
+
+export function visibility(state: GameState, player: number): Uint8Array {
+  const map = state.map;
+  const vis = new Uint8Array(map.width * map.height);
+  if (!state.fog) return vis.fill(1);
+  const reveal = (center: Coord, radius: number): void => {
+    for (const c of ring(center, 0, radius)) if (inBounds(map, c)) vis[tileIndex(map, c)] = 1;
+  };
+  for (const u of state.units) {
+    if (u.owner !== player) continue;
+    const def = UNITS[u.type];
+    const tile = tileAt(map, u)!;
+    const bonus = def.domain === 'land' && !tile.building ? TERRAIN[tile.terrain].visionBonus : 0;
+    reveal(u, def.vision + bonus);
+  }
+  map.tiles.forEach((t, i) => {
+    if (t.building?.owner === player) reveal(indexToCoord(map, i), BUILDING_VISION);
+  });
+  return vis;
+}
+
+/** The game as seen by `player`: hidden enemies removed, PRNG state hidden. */
+export function viewFor(state: GameState, player: number | null): GameState {
+  const view = structuredClone(state);
+  view.rng = 0;
+  const p = player === null ? undefined : state.players[player];
+  if (!state.fog || state.winner !== null || !p || !p.alive) return view;
+  const vis = visibility(state, player!);
+  view.units = view.units.filter((u) => u.owner === player || vis[tileIndex(state.map, u)] === 1);
+  return view;
+}
+
+/** Filters events so a player only learns about what they could see. */
+export function eventsFor(
+  events: GameEvent[], before: GameState, after: GameState, player: number | null,
+): GameEvent[] {
+  if (player === null || !after.fog || after.winner !== null) return events;
+  const p = after.players[player];
+  if (!p || !p.alive) return events;
+  const visA = visibility(before, player);
+  const visB = visibility(after, player);
+  const seen = (c: Coord): boolean => {
+    const i = tileIndex(after.map, c);
+    return visA[i] === 1 || visB[i] === 1;
+  };
+  const out: GameEvent[] = [];
+  for (const e of events) {
+    switch (e.type) {
+      case 'moved': {
+        if (e.owner === player) {
+          out.push(e);
+          break;
+        }
+        const path = e.path.filter(seen);
+        if (path.length > 0) out.push({ ...e, path });
+        break;
+      }
+      case 'attacked':
+        if (seen(e.from) || seen(e.to)) out.push(e);
+        break;
+      case 'produced':
+        if (e.owner === player || seen(e.at)) out.push(e);
+        break;
+      case 'repaired':
+        if (seen(e.at)) out.push(e);
+        break;
+      case 'income':
+        if (e.player === player) out.push(e);
+        break;
+      default:
+        out.push(e);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Game creation
+
+function nearestFreeTiles(state: GameState, origin: Coord, def: UnitDef, count: number): Coord[] {
+  const out: Coord[] = [];
+  const map = state.map;
+  for (let r = 1; r <= 6 && out.length < count; r++) {
+    for (const c of ring(origin, r, r)) {
+      if (out.length >= count) break;
+      const tile = tileAt(map, c);
+      if (!tile || tile.building) continue;
+      if (moveCost(tile, def) === BLOCKED) continue;
+      if (unitAt(state, c) || out.some((o) => sameCoord(o, c))) continue;
+      out.push(c);
+    }
+  }
+  return out;
+}
+
+export const STARTING_ARMY: UnitType[] = ['ranger', 'ranger', 'scout', 'lynx'];
+
+export function createGame(config: GameConfig): GameState {
+  const n = config.players.length;
+  if (n < 2 || n > 4) throw new Error('A game needs 2 to 4 players');
+  if (n > config.map.players) throw new Error(`Map "${config.map.name}" supports at most ${config.map.players} players`);
+  const map = structuredClone(config.map);
+  for (const tile of map.tiles) {
+    if (tile.building && tile.building.owner !== null && tile.building.owner >= n) {
+      tile.building.owner = null;
+      if (tile.building.type === 'hq') tile.building.type = 'depot';
+    }
+  }
+  const state: GameState = {
+    map,
+    units: [],
+    players: config.players.map((p, index) => ({
+      index,
+      name: p.name,
+      kind: p.kind,
+      aiLevel: p.aiLevel ?? 'normal',
+      energy: config.startEnergy ?? START_ENERGY,
+      alive: true,
+    })),
+    current: 0,
+    phase: 'move',
+    round: 1,
+    turnLimit: config.turnLimit ?? DEFAULT_TURN_LIMIT,
+    fog: config.fog ?? true,
+    rng: config.seed | 0,
+    nextUnitId: 1,
+    winner: null,
+    version: 0,
+  };
+  map.tiles.forEach((tile, i) => {
+    if (tile.building?.type !== 'hq' || tile.building.owner === null) return;
+    const owner = tile.building.owner;
+    const hq = indexToCoord(map, i);
+    for (const type of STARTING_ARMY) {
+      const [pos] = nearestFreeTiles(state, hq, UNITS[type], 1);
+      if (!pos) continue;
+      state.units.push(newUnit(state, type, owner, pos));
+    }
+  });
+  for (let p = 0; p < n; p++) {
+    if (!map.tiles.some((t) => t.building?.type === 'hq' && t.building.owner === p)) {
+      throw new Error(`Map "${map.name}" has no HQ for player ${p}`);
+    }
+  }
+  startTurn(state, []);
+  return state;
+}
+
+function newUnit(state: GameState, type: UnitType, owner: number, at: Coord): Unit {
+  return {
+    id: state.nextUnitId++, type, owner, x: at.x, y: at.y, hp: MAX_HP, xp: 0,
+    moved: false, attacked: false, capturing: false,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Turn handling
+
+export function incomeOf(state: GameState, player: number): number {
+  let sum = 0;
+  for (const t of state.map.tiles) if (t.building?.owner === player) sum += BUILDINGS[t.building.type].income;
+  return sum;
+}
+
+function eliminate(state: GameState, player: number, events: GameEvent[]): void {
+  const p = state.players[player];
+  if (!p || !p.alive) return;
+  p.alive = false;
+  state.units = state.units.filter((u) => u.owner !== player);
+  for (const t of state.map.tiles) if (t.building?.owner === player) t.building.owner = null;
+  events.push({ type: 'eliminated', player });
+}
+
+function checkEliminations(state: GameState, events: GameEvent[]): void {
+  for (const p of state.players) {
+    if (!p.alive) continue;
+    const hasHq = state.map.tiles.some((t) => t.building?.type === 'hq' && t.building.owner === p.index);
+    const hasUnits = state.units.some((u) => u.owner === p.index);
+    const canProduce = state.map.tiles.some(
+      (t) => t.building?.owner === p.index && BUILDINGS[t.building.type].produces !== null,
+    );
+    if (!hasHq || (!hasUnits && !canProduce)) eliminate(state, p.index, events);
+  }
+  checkVictory(state, events);
+}
+
+function checkVictory(state: GameState, events: GameEvent[]): void {
+  if (state.winner !== null) return;
+  const alive = state.players.filter((p) => p.alive);
+  if (alive.length === 1) {
+    state.winner = alive[0]!.index;
+    events.push({ type: 'gameOver', winner: state.winner });
+  } else if (alive.length === 0) {
+    state.winner = -1;
+    events.push({ type: 'gameOver', winner: -1 });
+  }
+}
+
+export function score(state: GameState, player: number): number {
+  let s = incomeOf(state, player) * 10;
+  for (const u of state.units) if (u.owner === player) s += (UNITS[u.type].cost * u.hp) / MAX_HP;
+  return Math.round(s);
+}
+
+function startTurn(state: GameState, events: GameEvent[]): void {
+  const player = state.current;
+  const p = state.players[player]!;
+  events.push({ type: 'turn', player, round: state.round });
+
+  // Complete captures started in the previous turn.
+  for (const u of state.units) {
+    if (u.owner !== player || !u.capturing) continue;
+    u.capturing = false;
+    const tile = tileAt(state.map, u)!;
+    const b = tile.building;
+    if (!b || b.owner === player) continue;
+    const previousOwner = b.owner;
+    b.owner = player;
+    events.push({ type: 'captured', at: { x: u.x, y: u.y }, owner: player, previousOwner, building: b.type });
+  }
+  checkEliminations(state, events);
+  if (state.winner !== null) return;
+
+  const income = incomeOf(state, player);
+  p.energy += income;
+  events.push({ type: 'income', player, amount: income });
+
+  for (const u of state.units) {
+    if (u.owner !== player) continue;
+    u.moved = false;
+    u.attacked = false;
+    const b = tileAt(state.map, u)!.building;
+    const def = UNITS[u.type];
+    if (!b || b.owner !== player || !BUILDINGS[b.type].repairs.includes(def.domain) || u.hp >= MAX_HP) continue;
+    const hp = Math.min(REPAIR_HP, MAX_HP - u.hp);
+    const cost = Math.ceil(hp * def.cost * REPAIR_COST_FACTOR);
+    if (p.energy < cost) continue;
+    p.energy -= cost;
+    u.hp += hp;
+    events.push({ type: 'repaired', unitId: u.id, at: { x: u.x, y: u.y }, hp });
+  }
+}
+
+function endTurn(state: GameState, events: GameEvent[]): void {
+  const player = state.current;
+  for (const u of state.units) {
+    if (u.owner !== player) continue;
+    const b = tileAt(state.map, u)!.building;
+    u.capturing = UNITS[u.type].canCapture && !!b && b.owner !== player;
+  }
+  advanceTurn(state, events);
+}
+
+function advanceTurn(state: GameState, events: GameEvent[]): void {
+  if (state.winner !== null) return;
+  const n = state.players.length;
+  let next = state.current;
+  let wrapped = false;
+  for (let i = 0; i < n; i++) {
+    next = (next + 1) % n;
+    if (next === 0) wrapped = true;
+    if (state.players[next]!.alive) break;
+  }
+  if (wrapped) state.round++;
+  state.current = next;
+  state.phase = 'move';
+  if (state.round > state.turnLimit) {
+    const alive = state.players.filter((p) => p.alive);
+    let best = -1;
+    let bestScore = -1;
+    let tie = false;
+    for (const p of alive) {
+      const s = score(state, p.index);
+      if (s > bestScore) {
+        best = p.index;
+        bestScore = s;
+        tie = false;
+      } else if (s === bestScore) tie = true;
+    }
+    state.winner = tie ? -1 : best;
+    events.push({ type: 'gameOver', winner: state.winner });
+    return;
+  }
+  events.push({ type: 'phase', player: next, phase: 'move' });
+  startTurn(state, events);
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+
+function fail(state: GameState, error: string): ActionResult {
+  return { ok: false, error, state, events: [] };
+}
+
+export function applyAction(input: GameState, player: number, action: Action): ActionResult {
+  if (input.winner !== null) return fail(input, 'Das Spiel ist beendet.');
+  const actor = input.players[player];
+  if (!actor || !actor.alive) return fail(input, 'Ungültiger Spieler.');
+
+  const state = structuredClone(input);
+  const events: GameEvent[] = [];
+
+  if (action.type === 'resign') {
+    const wasCurrent = state.current === player;
+    eliminate(state, player, events);
+    checkVictory(state, events);
+    if (wasCurrent && state.winner === null) advanceTurn(state, events);
+    state.version++;
+    return { ok: true, state, events };
+  }
+
+  if (state.current !== player) return fail(input, 'Du bist nicht am Zug.');
+
+  switch (action.type) {
+    case 'endPhase': {
+      if (state.phase === 'move') {
+        state.phase = 'attack';
+        events.push({ type: 'phase', player, phase: 'attack' });
+      } else {
+        endTurn(state, events);
+      }
+      break;
+    }
+    case 'move': {
+      if (state.phase !== 'move') return fail(input, 'Bewegen ist nur in der Bewegungsphase möglich.');
+      const unit = unitById(state, action.unitId);
+      if (!unit || unit.owner !== player) return fail(input, 'Einheit nicht gefunden.');
+      if (unit.moved) return fail(input, 'Die Einheit hat sich bereits bewegt.');
+      if (!inBounds(state.map, action.to)) return fail(input, 'Ziel ausserhalb der Karte.');
+      // Plan the path on the player's own view, then execute it against the real state.
+      const view = viewFor(state, player);
+      const viewUnit = unitById(view, unit.id)!;
+      const nodes = reachable(view, viewUnit);
+      const targetIndex = tileIndex(state.map, action.to);
+      const node = nodes.get(targetIndex);
+      if (!node || !node.canStop || targetIndex === tileIndex(state.map, unit)) {
+        return fail(input, 'Ziel nicht erreichbar.');
+      }
+      const planned = pathTo(state.map, nodes, targetIndex);
+      const path: Coord[] = [planned[0]!];
+      let ambushed = false;
+      for (let i = 1; i < planned.length; i++) {
+        const occ = unitAt(state, planned[i]!);
+        if (occ && occ.owner !== player) {
+          ambushed = true;
+          break;
+        }
+        path.push(planned[i]!);
+      }
+      // After an ambush, back up to the last tile not occupied by a friendly unit.
+      while (path.length > 1) {
+        const last = path[path.length - 1]!;
+        const occ = unitAt(state, last);
+        if (!occ || occ.id === unit.id) break;
+        path.pop();
+      }
+      const end = path[path.length - 1]!;
+      unit.x = end.x;
+      unit.y = end.y;
+      unit.moved = true;
+      unit.capturing = false;
+      events.push({ type: 'moved', unitId: unit.id, owner: player, path, ambushed });
+      break;
+    }
+    case 'attack': {
+      if (state.phase !== 'attack') return fail(input, 'Angreifen ist nur in der Angriffsphase möglich.');
+      const unit = unitById(state, action.unitId);
+      if (!unit || unit.owner !== player) return fail(input, 'Einheit nicht gefunden.');
+      const def = UNITS[unit.type];
+      if (unit.attacked) return fail(input, 'Die Einheit hat bereits angegriffen.');
+      if (def.indirect && unit.moved) return fail(input, 'Fernkampfeinheiten können nach einer Bewegung nicht feuern.');
+      const target = unitAt(state, action.target);
+      if (!target || target.owner === player) return fail(input, 'Kein gegnerisches Ziel.');
+      if (state.fog && visibility(state, player)[tileIndex(state.map, target)] !== 1) {
+        return fail(input, 'Ziel nicht sichtbar.');
+      }
+      const d = distance(unit, target);
+      if (d < def.minRange || d > def.maxRange) return fail(input, 'Ziel ausser Reichweite.');
+      if (!canTarget(def, UNITS[target.type])) return fail(input, 'Diese Einheit kann das Ziel nicht bekämpfen.');
+
+      const roll = (): number => {
+        const r = nextRandom(state.rng);
+        state.rng = r.seed;
+        return 1 - DAMAGE_VARIANCE + r.value * 2 * DAMAGE_VARIANCE;
+      };
+      const damage = clampDamage(rawDamage(unit, target, tileAt(state.map, target)!) * roll(), target);
+      target.hp -= damage;
+      if (damage > 0) unit.xp += 1;
+      let counter = 0;
+      if (target.hp > 0 && canCounter(unit, target)) {
+        counter = clampDamage(rawDamage(target, unit, tileAt(state.map, unit)!) * roll(), unit);
+        unit.hp -= counter;
+        if (counter > 0) target.xp += 1;
+      }
+      const defenderDestroyed = target.hp <= 0;
+      const attackerDestroyed = unit.hp <= 0;
+      if (defenderDestroyed) unit.xp += 2;
+      if (attackerDestroyed) target.xp += 2;
+      unit.attacked = true;
+      events.push({
+        type: 'attacked', attackerId: unit.id, defenderId: target.id,
+        from: { x: unit.x, y: unit.y }, to: { x: target.x, y: target.y },
+        damage, counter, attackerDestroyed, defenderDestroyed,
+      });
+      state.units = state.units.filter((u) => u.hp > 0);
+      checkEliminations(state, events);
+      break;
+    }
+    case 'produce': {
+      if (state.phase !== 'move') return fail(input, 'Produktion ist nur in der Bewegungsphase möglich.');
+      const tile = tileAt(state.map, action.at);
+      const def = UNITS[action.unitType];
+      if (!def) return fail(input, 'Unbekannter Einheitentyp.');
+      if (!tile?.building || tile.building.owner !== player) return fail(input, 'Kein eigenes Gebäude.');
+      if (BUILDINGS[tile.building.type].produces !== def.domain) return fail(input, 'Dieses Gebäude kann diese Einheit nicht bauen.');
+      if (unitAt(state, action.at)) return fail(input, 'Das Gebäude ist besetzt.');
+      const p = state.players[player]!;
+      if (p.energy < def.cost) return fail(input, 'Nicht genug Energie.');
+      p.energy -= def.cost;
+      const u = newUnit(state, action.unitType, player, action.at);
+      u.moved = true;
+      u.attacked = true;
+      state.units.push(u);
+      events.push({ type: 'produced', unitId: u.id, owner: player, unitType: action.unitType, at: { ...action.at } });
+      break;
+    }
+    default:
+      return fail(input, 'Unbekannte Aktion.');
+  }
+  state.version++;
+  return { ok: true, state, events };
+}
+
+/** Units of `player` that can still do something in the current phase. */
+export function readyUnits(state: GameState, player: number): Unit[] {
+  return state.units.filter((u) => {
+    if (u.owner !== player) return false;
+    if (state.phase === 'move') return !u.moved;
+    return unitCanAttackNow(state, u);
+  });
+}
