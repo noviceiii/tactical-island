@@ -34,7 +34,14 @@ function serveStatic(req: IncomingMessage, res: ServerResponse): void {
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
-  let path = normalize(decodeURIComponent(url.pathname));
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400).end();
+    return;
+  }
+  let path = normalize(decoded);
   if (path.endsWith('/') || path.endsWith(sep)) path += 'index.html';
   const file = resolve(STATIC_DIR, '.' + path);
   if (!file.startsWith(STATIC_DIR + sep) && file !== STATIC_DIR) {

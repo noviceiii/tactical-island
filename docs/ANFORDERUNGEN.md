@@ -23,6 +23,8 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 
 **Annahmen** (nicht aus den Quellen belegt, eigene Spieldesign-Entscheide): Energie als Ressource aus Gebäuden, Fabriken produzieren Einheiten, Hauptquartier-Eroberung als Siegbedingung, Sichtweite/Nebel des Krieges.
 
+**Abweichung vom Vorbild:** Im Original ziehen beide Spieler gleichzeitig (einer bewegt, der andere greift an). Für 3–4 Spieler online ist das schwer verständlich; Tactical Island spielt deshalb reihum, behält aber die zwei getrennten Phasen pro Zug.
+
 [wp]: https://de.wikipedia.org/wiki/Battle_Isle_(Computerspiel)
 [as]: https://www.abenteuer-strategiespiele.de/evergreens/battle-isle-strategiespiel-evergreen/
 
@@ -50,10 +52,11 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 | F-13 | Erfahrung: +1 pro Angriff mit Schaden, +2 pro Abschuss; Stufen bei 3/6/10 Punkten. |
 
 ### 3.3 Inhalte
-- **10 Einheiten**: Ranger, Pionier-Späher (Buggy), Lynx (leichter Panzer), Bastion (schwerer Panzer), Mörser (Artillerie), Flakwerfer, Libelle (Kampfhelikopter), Falke (Abfangjäger), Kutter (Patrouillenboot), Fregatte.
+- **10 Einheiten**: Ranger, Späher (Buggy), Lynx (leichter Panzer), Bastion (schwerer Panzer), Mörser (Artillerie), Flakwerfer, Libelle (Kampfhelikopter), Falke (Abfangjäger), Kutter (Patrouillenboot), Fregatte.
 - **Gelände**: Ebene, Strasse, Wald, Hügel, Gebirge, Sumpf, Strand, Flachwasser, Tiefsee, Riff.
 - **Gebäude**: Hauptquartier, Fabrik (Land), Werft (See), Flugfeld (Luft), Depot (Energie + Reparatur).
-- **Karten**: 2 handgebaute Karten (2 und 4 Spieler) und ein Zufallsgenerator mit spiegelsymmetrischen Inseln (2–4 Spieler, Seed).
+- **Karten**: 2 handgebaute Karten (2 und 4 Spieler) und ein Zufallsgenerator mit symmetrischen Inseln (2–4 Spieler, Seed). Bei 3 Spielern auf einer 4er-Karte wird die freie Startposition zum neutralen Depot.
+- **Startarmee**: je 2 Ranger, 1 Späher, 1 Lynx; Startenergie 600.
 
 ### 3.4 Mehrspieler
 | ID | Anforderung |
@@ -89,7 +92,7 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 | N-03 | Grafik prozedural (Canvas 2D), keine fremden Assets → keine Lizenzfragen. |
 | N-04 | Ein Node-Prozess liefert Client und WebSocket aus; Docker-Image. |
 | N-05 | Eingaben serverseitig validiert (Nachrichtengrösse, Typen, Rate-Limit). |
-| N-06 | 60 fps beim Schwenken auf Mittelklasse-Hardware. |
+| N-06 | Flüssiges Schwenken/Zoomen (Ziel 60 fps; Rendering nur sichtbarer Felder, Sprite-Cache). Nicht gemessen. |
 
 ## 5 Bekannte KI-Entwicklungsfehler und Gegenmassnahmen
 | Risiko | Massnahme |
@@ -101,5 +104,14 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 | Client-Vertrauen | Server validiert alles, sendet gefilterte Sicht |
 | Urheberrecht | Eigene Namen, prozedurale Grafik, eigene Karten |
 
-## 6 Ausserhalb des Umfangs (v0.1)
+## 6 Verifikation
+| Bereich | Nachweis |
+|---|---|
+| Regeln (Bewegung, Hinterhalt, Kampf, Gegenschlag, Fernkampf, Eroberung, Reparatur, Sieg, Rundenlimit, Nebel) | `test/engine.test.ts` |
+| Karten spielbar (HQs per Land verbunden, Werften am Wasser), 25 Zufalls-Seeds × 2–4 Spieler | `test/engine.test.ts` |
+| KI: legale Züge, < 1 s pro Aktion, schwer schlägt leicht | `test/ai.test.ts` |
+| Server: Lobby, Validierung, gefilterte Sicht, KI-Automatik, Wiederverbinden, Aufräumen | `test/server.test.ts` |
+| Browser: Menü, Klick-Bewegung, KI-Zug, Hilfe, Online-Raum mit 2 Spielern, Reload | `scripts/e2e.mjs` |
+
+## 7 Ausserhalb des Umfangs (v0.1)
 Kampagne/Story, Transporteinheiten, Munition/Treibstoff, Musik, Accounts/Ranglisten, Persistenz über Serverneustarts.
