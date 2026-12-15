@@ -2,6 +2,7 @@
 // and a two-player online game setup. Usage: npm run build && npm run e2e
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { chromium } from 'playwright-core';
 
 const PORT = 8123;
@@ -211,6 +212,66 @@ try {
   await guest.getByRole('button', { name: /Zurück in Raum/ }).click();
   await guest.waitForSelector('canvas.board');
   check(true, 'guest resumed after reload');
+
+  // Human check: a second server with Turnstile keys. Cloudflare is replaced by a local
+  // siteverify stub and a widget stub, so the test runs offline.
+  const verifyCalls = [];
+  const verify = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      verifyCalls.push(JSON.parse(body));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ success: true }));
+    });
+  });
+  await new Promise((r) => verify.listen(8126, '127.0.0.1', r));
+  const guarded = spawn(process.execPath, ['dist/server/server/main.js'], {
+    env: {
+      ...process.env, PORT: '8125',
+      TURNSTILE_SITEKEY: '1x00000000000000000000AA', TURNSTILE_SECRET: '1x0000000000000000000000000000000AA',
+      TURNSTILE_VERIFY_URL: 'http://127.0.0.1:8126/siteverify',
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  await new Promise((resolve) => guarded.stdout.on('data', (d) => String(d).includes('läuft') && resolve()));
+  try {
+    const hc = await newPage();
+    await hc.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.turnstile = {
+        render(box, o) { const b = document.createElement('button'); b.textContent = 'Ich bin ein Mensch';
+          b.onclick = () => o.callback('XXXX.DUMMY.TOKEN.XXXX'); box.append(b); return 'w1'; },
+        reset() {}, remove() {} };`,
+    }));
+    await hc.goto('http://localhost:8125');
+    await hc.waitForSelector('.splash-card h2');
+    check((await hc.locator('.splash-card h2').textContent()) === 'Kurze Kontrolle am Hafentor', 'human check splash shown before the menu');
+    const wsBefore = await hc.evaluate(() => new Promise((resolve) => {
+      const ws = new WebSocket(`ws://${location.host}/ws`);
+      ws.onmessage = (e) => resolve(JSON.parse(e.data).message);
+      ws.onclose = () => resolve('closed');
+    }));
+    check(wsBefore === 'err.notHuman', `online server refuses unchecked visitors (${wsBefore})`);
+    await hc.screenshot({ path: `${OUT}/human-check.png` });
+    await hc.getByRole('button', { name: 'Ich bin ein Mensch' }).click();
+    await hc.getByRole('button', { name: 'Spiel starten' }).waitFor();
+    check(verifyCalls.length === 1 && verifyCalls[0].response === 'XXXX.DUMMY.TOKEN.XXXX'
+      && verifyCalls[0].secret === '1x0000000000000000000000000000000AA', 'token verified on the server, menu opens');
+    await hc.reload();
+    await hc.getByRole('button', { name: 'Spiel starten' }).waitFor();
+    check(await hc.locator('.splash-card').count() === 0, 'solved check is remembered after reload');
+    const wsAfter = await hc.evaluate(() => new Promise((resolve) => {
+      const ws = new WebSocket(`ws://${location.host}/ws`);
+      ws.onmessage = (e) => resolve(JSON.parse(e.data).message ?? 'message');
+      ws.onclose = () => resolve('closed');
+      ws.onopen = () => setTimeout(() => resolve(ws.readyState === 1 ? 'open' : 'closed'), 500);
+    }));
+    check(wsAfter === 'open', `online server accepts checked visitors (${wsAfter})`);
+    await hc.close();
+  } finally {
+    guarded.kill();
+    verify.close();
+  }
 } catch (err) {
   console.error(err);
   failed = true;

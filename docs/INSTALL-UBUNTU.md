@@ -57,6 +57,8 @@ Als Umgebungsvariablen nach `sudo` angeben, z. B. `sudo TI_HTTP_PORT=9000 ./scri
 | `TI_NODE_MAJOR` | `26` | Node-Hauptversion, falls Node installiert werden muss |
 | `TI_DEPLOY_HOOK` | `0` | `1` richtet den GitHub-Webhook `deploy.php` ein (siehe unten) |
 | `TI_DEPLOY_BRANCH` | aktueller Branch | Branch, dessen Pushes deployt werden |
+| `TI_TURNSTILE_SITEKEY` / `TI_TURNSTILE_SECRET` | leer | Cloudflare-Turnstile-Keys; schalten das Captcha vor dem Start ein (siehe unten) |
+| `TI_TURNSTILE` | leer | `off` schaltet ein eingerichtetes Captcha wieder aus |
 
 Beim Update dieselben Variablen wieder angeben.
 
@@ -69,6 +71,21 @@ sudo ./scripts/install-ubuntu.sh
 ```
 
 Laufende Online-Partien gehen beim Neustart des Servers verloren.
+
+## Captcha vor dem Start (Cloudflare Turnstile)
+
+Optional zeigt das Spiel vor dem Menü einen Startbildschirm mit Cloudflare Turnstile. Der Server prüft das Ergebnis bei Cloudflare und setzt ein Sitzungs-Cookie (12 Stunden, HttpOnly). Ohne dieses Cookie lehnt er Verbindungen zum Online-Spiel ab.
+
+1. Im Cloudflare-Dashboard unter **Turnstile** ein Widget anlegen. Den Hostnamen eintragen, unter dem das Spiel erreichbar ist; der Modus «Managed» ist ein guter Standard.
+2. Site Key und Secret Key einmalig übergeben:
+
+```bash
+sudo TI_TURNSTILE_SITEKEY=<site-key> TI_TURNSTILE_SECRET=<secret-key> ./scripts/install-ubuntu.sh
+```
+
+Die Keys landen in `/etc/tactical-island/turnstile.env` (nur root und der Service-Benutzer können sie lesen) und bleiben bei späteren Updates erhalten. `TI_TURNSTILE=off` schaltet das Captcha wieder aus. Ohne Keys läuft das Spiel wie bisher ohne Captcha.
+
+Der Node-Server liest die Keys aus den Umgebungsvariablen `TURNSTILE_SITEKEY` und `TURNSTILE_SECRET`, z. B. auch bei `docker run -e`.
 
 ## Automatisches Deployment (deploy.php)
 

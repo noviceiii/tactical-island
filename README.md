@@ -48,6 +48,8 @@ Ein Zug besteht aus **Bewegungsphase** (bewegen, bauen) und **Angriffsphase** (j
 
 **Aufgeben:** 🏳-Knopf oben rechts oder Taste `G`, mit Rückfrage.
 
+**Captcha (optional):** Mit den Umgebungsvariablen `TURNSTILE_SITEKEY` und `TURNSTILE_SECRET` zeigt das Spiel vor dem Start eine Prüfung mit Cloudflare Turnstile; der Server lässt nur geprüfte Besucher ins Online-Spiel. Siehe [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md).
+
 **Sprachen:** Deutsch, Schweizerdeutsch, English, Français, Español, 中文, 日本語 (Auswahl oben rechts im Hauptmenü). Texte liegen in `src/client/i18n/`; `de.ts` definiert die Schlüssel, der Compiler erzwingt Vollständigkeit.
 
 **Logistik:** Angriffe verbrauchen Munition, Bewegung Treibstoff, Flugzeuge verbrauchen zusätzlich pro Zug. Eigene Gebäude und der Versorger füllen auf. Fähre und Kranich transportieren Bodentruppen über Wasser.

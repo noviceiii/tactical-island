@@ -244,11 +244,23 @@ function clampDamage(value: number, defender: Unit): number {
 export function forecastDamage(state: GameState, attacker: Unit, defender: Unit): DamageForecast {
   const tile = tileAt(state.map, defender)!;
   const raw = rawDamage(attacker, defender, tile);
+  if (ironMike(state, defender.owner)) return { min: 0, max: 0, expected: 0 };
   return {
     min: clampDamage(raw * (1 - DAMAGE_VARIANCE), defender),
     max: clampDamage(raw * (1 + DAMAGE_VARIANCE), defender),
     expected: clampDamage(raw, defender),
   };
+}
+
+/** Name that unlocks the "Iron Mike" cheat for its player. */
+export const IRON_MIKE = 'ironmike';
+
+/**
+ * Cheat: a player named "ironmike" (any case) has indestructible units, never uses
+ * ammunition or fuel and never spends energy.
+ */
+export function ironMike(state: GameState, player: number): boolean {
+  return state.players[player]?.name.trim().toLowerCase() === IRON_MIKE;
 }
 
 /** Whether `defender` strikes back after being attacked by `attacker` (if it survives). */
@@ -567,8 +579,9 @@ function startTurnFor(state: GameState, player: number, events: GameEvent[]): vo
     if (u.hp >= MAX_HP) continue;
     const hp = Math.min(REPAIR_HP, MAX_HP - u.hp);
     const cost = Math.ceil(hp * def.cost * REPAIR_COST_FACTOR);
-    if (p.energy < cost) continue;
-    p.energy -= cost;
+    const free = ironMike(state, player);
+    if (!free && p.energy < cost) continue;
+    if (!free) p.energy -= cost;
     u.hp += hp;
     events.push({ type: 'repaired', unitId: u.id, at: { x: u.x, y: u.y }, hp });
   }
@@ -587,7 +600,7 @@ function startTurnFor(state: GameState, player: number, events: GameEvent[]): vo
     const crashed: Unit[] = [];
     for (const u of state.units) {
       const def = UNITS[u.type];
-      if (u.owner !== player || def.fuelUpkeep === 0 || supplied.has(u.id)) continue;
+      if (u.owner !== player || def.fuelUpkeep === 0 || supplied.has(u.id) || ironMike(state, player)) continue;
       u.fuel = Math.max(0, u.fuel - def.fuelUpkeep);
       if (u.fuel === 0) crashed.push(u);
     }
@@ -771,7 +784,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
         }
       }
       const stop = path[path.length - 1]!;
-      if (!state.rules.infiniteFuel) {
+      if (!state.rules.infiniteFuel && !ironMike(state, unit.owner)) {
         const def = UNITS[unit.type];
         let spent = 0;
         for (let i = 1; i < path.length; i++) {
@@ -846,14 +859,16 @@ export function applyAction(input: GameState, player: number, action: Action): A
         state.rng = r.seed;
         return 1 - DAMAGE_VARIANCE + r.value * 2 * DAMAGE_VARIANCE;
       };
-      const damage = clampDamage(rawDamage(unit, target, tileAt(state.map, target)!) * roll(), target);
-      if (!state.rules.infiniteAmmo) unit.ammo--;
+      const rolled = clampDamage(rawDamage(unit, target, tileAt(state.map, target)!) * roll(), target);
+      const damage = ironMike(state, target.owner) ? 0 : rolled;
+      if (!state.rules.infiniteAmmo && !ironMike(state, unit.owner)) unit.ammo--;
       target.hp -= damage;
       if (damage > 0) unit.xp += 1;
       let counter = 0;
       if (target.hp > 0 && canCounter(state, unit, target)) {
-        counter = clampDamage(rawDamage(target, unit, tileAt(state.map, unit)!) * roll(), unit);
-        if (!state.rules.infiniteAmmo) target.ammo--;
+        const rolledCounter = clampDamage(rawDamage(target, unit, tileAt(state.map, unit)!) * roll(), unit);
+        counter = ironMike(state, unit.owner) ? 0 : rolledCounter;
+        if (!state.rules.infiniteAmmo && !ironMike(state, target.owner)) target.ammo--;
         unit.hp -= counter;
         if (counter > 0) target.xp += 1;
       }
@@ -882,7 +897,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
       if (BUILDINGS[tile.building.type].produces !== def.domain) return fail(input, 'err.wrongBuilding');
       if (unitAt(state, action.at)) return fail(input, 'err.buildingOccupied');
       if (actor.energy < def.cost) return fail(input, 'err.noEnergy');
-      actor.energy -= def.cost;
+      if (!ironMike(state, player)) actor.energy -= def.cost;
       const u = newUnit(state, action.unitType, player, action.at);
       u.moved = true;
       u.attacked = true;

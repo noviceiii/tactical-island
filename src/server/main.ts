@@ -6,6 +6,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { MAX_MESSAGE_BYTES, parseClientMessage, type ServerMessage } from '../shared/protocol.js';
+import { HumanCheck, handleHumanApi } from './human.js';
 import { RoomManager, type Connection } from './rooms.js';
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -64,20 +65,29 @@ function serveStatic(req: IncomingMessage, res: ServerResponse): void {
 }
 
 const manager = new RoomManager();
-const server = createServer(serveStatic);
+const human = HumanCheck.fromEnv();
+const server = createServer((req, res) => {
+  if (!handleHumanApi(human, req, res)) serveStatic(req, res);
+});
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_MESSAGE_BYTES });
 
 let nextId = 1;
 const RATE_WINDOW_MS = 1000;
 const RATE_LIMIT = 20;
 
-wss.on('connection', (ws: WebSocket) => {
+wss.on('connection', (ws: WebSocket, req) => {
   const conn: Connection = {
     id: nextId++,
     send(msg: ServerMessage) {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     },
   };
+  // Online play needs a solved human check (signed cookie from /api/human).
+  if (human && !human.isHuman(req.headers.cookie)) {
+    conn.send({ t: 'error', message: 'err.notHuman' });
+    ws.close(4401, 'human check required');
+    return;
+  }
   let windowStart = Date.now();
   let count = 0;
   let alive = true;
@@ -120,7 +130,7 @@ wss.on('connection', (ws: WebSocket) => {
 const sweep = setInterval(() => manager.sweep(), 60_000);
 
 server.listen(PORT, HOST, () => {
-  console.log(`Tactical Island läuft auf http://localhost:${PORT} (static: ${STATIC_DIR})`);
+  console.log(`Tactical Island läuft auf http://localhost:${PORT} (static: ${STATIC_DIR}, Captcha: ${human ? 'an' : 'aus'})`);
 });
 
 function shutdown(): void {

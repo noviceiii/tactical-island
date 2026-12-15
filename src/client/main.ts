@@ -13,6 +13,7 @@ import { audio, renderSelfTest, renderTrackWavBase64 } from './audio.js';
 import type { LobbyInfo } from '../shared/protocol.js';
 import { GameView, audioControls, mapName, type GameViewOptions } from './gameview.js';
 import { LANGUAGES, currentLanguage, preferredLanguage, setLanguage, t, tr, type Language, type MessageKey } from './i18n/index.js';
+import { fetchHumanConfig, showHumanCheck } from './humancheck.js';
 import { LocalSession, OnlineSession, clearStoredSession, loadStoredSession } from './session.js';
 import { factionColor, logoSvg } from './sprites.js';
 import { el, select, toast } from './ui.js';
@@ -70,12 +71,12 @@ function playerName(): string {
   return localStorage.getItem(NAME_KEY) ?? '';
 }
 
-function hero(): HTMLElement {
+function hero(onLanguage: () => void = showMenu): HTMLElement {
   const h = el('header', { class: 'hero' });
   h.innerHTML = `${logoSvg()}<div><h1>Tactical Island</h1><p></p></div>`;
   h.querySelector('p')!.textContent = t('app.tagline');
   const lang = select(LANGUAGES.map((l) => [l.code, l.name]), currentLanguage(), (v) => {
-    void setLanguage(v as Language).then(() => showMenu());
+    void setLanguage(v as Language).then(() => onLanguage());
   }, t('app.language'));
   lang.title = t('app.language');
   lang.classList.add('lang-select');
@@ -460,4 +461,16 @@ window.addEventListener('keydown', unlockAudio);
 
 // "?reset" forgets a stored online session.
 if (new URLSearchParams(location.search).has('reset')) clearStoredSession();
-void setLanguage(preferredLanguage()).catch(() => setLanguage('de')).finally(() => showMenu());
+/** Start: the human check splash first when the server asks for it, then the menu. */
+async function boot(): Promise<void> {
+  const config = await fetchHumanConfig();
+  if (config.siteKey && !config.human) {
+    const siteKey = config.siteKey;
+    const splash = (): void => showHumanCheck(app, siteKey, hero(splash), () => showMenu());
+    splash();
+  } else {
+    showMenu();
+  }
+}
+
+void setLanguage(preferredLanguage()).catch(() => setLanguage('de')).finally(() => void boot());
