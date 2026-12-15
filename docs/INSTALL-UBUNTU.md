@@ -10,10 +10,14 @@ Getestet mit Ubuntu 24.04 LTS, Apache 2.4. Das Skript `scripts/install-ubuntu.sh
 | Build | Baut direkt im Repository, wenn es bereits im Zielordner liegt; sonst Kopie nach `TI_DIR` (Standard `/opt/tactical-island`). `npm ci`, `npm run build`, entfernt Dev-Abhängigkeiten |
 | Benutzer | Systembenutzer `tactical` ohne Login-Shell |
 | systemd | Service `tactical-island`, Node lauscht nur auf `127.0.0.1:3080` |
-| Apache | Eigene Site `tactical-island.conf`: liefert den Client statisch aus, leitet `/ws` (WebSocket, `mod_proxy_wstunnel`) und `/healthz` an Node weiter |
+| Apache | Eigene Site `zz-tactical-island.conf` für HTTP und optional HTTPS: liefert den Client statisch aus, leitet `/ws` (WebSocket bzw. WSS, `mod_proxy_wstunnel`) und `/healthz` an Node weiter |
 | Prüfung | Testet `/healthz` und die Startseite über Apache |
 
-Bestehende Apache-Sites werden nicht verändert. Standardmässig läuft das Spiel auf einem eigenen Port (8088), daher bleibt Port 80 unberührt. Ist die neue Konfiguration ungültig, nimmt das Skript sie zurück. Eine Datenbank (MariaDB) wird nicht benötigt: Spielräume leben im Arbeitsspeicher des Node-Servers.
+Bestehende Apache-Sites werden nicht verändert:
+
+- Ist ein Port bereits per `Listen` geöffnet (z. B. in `ports.conf`), wird er nicht doppelt eingetragen.
+- Nutzt eine andere Site denselben Port, bricht das Skript ab, ausser `TI_SERVER_NAME` ist gesetzt (namensbasierter VirtualHost daneben). Die Site heisst `zz-…` und wird zuletzt geladen, damit sie nie zum Standard-VirtualHost eines geteilten Ports wird.
+- Vor dem Laden läuft `apache2ctl configtest`; Apache wird nur sanft neu geladen (`reload`). Bei einem Fehler wird die Änderung zurückgenommen. Eine Datenbank (MariaDB) wird nicht benötigt: Spielräume leben im Arbeitsspeicher des Node-Servers.
 
 ## Installation
 
@@ -31,7 +35,7 @@ Danach im Browser: `http://<server-ip>:8088/`
 cd /var/www
 git clone -b feat/teddy-design https://github.com/noviceiii/tactical-island.git tactical-island
 cd tactical-island
-sudo TI_DIR="$PWD" TI_HTTP_PORT=8090 ./scripts/install-ubuntu.sh
+sudo TI_DIR="$PWD" TI_HTTP_PORT=8090 TI_HTTPS_PORT=8443 ./scripts/install-ubuntu.sh
 ```
 
 Ein anderer, nicht leerer Ordner wird nie überschrieben.
@@ -42,8 +46,11 @@ Als Umgebungsvariablen nach `sudo` angeben, z. B. `sudo TI_HTTP_PORT=9000 ./scri
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `TI_HTTP_PORT` | `8088` | Apache-Port für das Spiel |
-| `TI_SERVER_NAME` | leer | Hostname für einen eigenen VirtualHost auf Port 80 statt eigenem Port, z. B. `spiel.example.org` (DNS- oder hosts-Eintrag nötig) |
+| `TI_HTTP_PORT` | `8088` | Apache-HTTP-Port für das Spiel |
+| `TI_HTTPS_PORT` | leer | Zusätzlicher HTTPS-Port; der Client verbindet dort automatisch per `wss://` |
+| `TI_SSL_CERT` / `TI_SSL_KEY` | leer | Zertifikat und Schlüssel; leer = selbstsigniertes Snakeoil-Zertifikat (Browser-Warnung) |
+| `TI_SSL_CHAIN` | leer | Optionale Zwischenzertifikate |
+| `TI_SERVER_NAME` | leer | `ServerName` für beide VirtualHosts, z. B. `spiel.example.org`; nötig, um einen Port mit bestehenden Sites zu teilen |
 | `TI_NODE_PORT` | `3080` | Interner Port des Node-Servers (nur localhost) |
 | `TI_DIR` | `/opt/tactical-island` | Installationsordner |
 | `TI_USER` | `tactical` | Service-Benutzer |
@@ -78,6 +85,6 @@ Laufende Online-Partien gehen beim Neustart des Servers verloren.
 | Problem | Lösung |
 |---|---|
 | Seite nicht erreichbar | Firewall: `sudo ufw allow 8088/tcp` |
-| Port belegt | Anderen Port mit `TI_HTTP_PORT` bzw. `TI_NODE_PORT` wählen |
+| Port belegt | Anderen Port mit `TI_HTTP_PORT`, `TI_HTTPS_PORT` bzw. `TI_NODE_PORT` wählen oder `TI_SERVER_NAME` setzen |
 | Lobby verbindet nicht | `sudo apache2ctl -M \| grep wstunnel` muss `proxy_wstunnel_module` zeigen; Apache-Log prüfen |
-| HTTPS | Der Client verbindet automatisch per `wss://`, wenn die Seite über HTTPS läuft. Zertifikat in der Site ergänzen (z. B. `certbot --apache`) |
+| Bestehende Sites prüfen | `sudo apache2ctl -S` zeigt alle VirtualHosts mit Port und Datei |

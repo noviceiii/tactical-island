@@ -14,8 +14,13 @@
 #   TI_DIR          install directory              (default /opt/tactical-island)
 #   TI_USER         service user                   (default tactical)
 #   TI_NODE_PORT    internal Node port, localhost  (default 3080)
-#   TI_HTTP_PORT    Apache port for the game       (default 8088; ignored if TI_SERVER_NAME is set)
-#   TI_SERVER_NAME  host name for a name-based vhost on port 80, e.g. game.example.org
+#   TI_HTTP_PORT    Apache HTTP port for the game  (default 8088)
+#   TI_HTTPS_PORT   Apache HTTPS port              (optional; enables a TLS vhost with WSS)
+#   TI_SSL_CERT     certificate file               (optional; self-signed snakeoil if empty)
+#   TI_SSL_KEY      private key file
+#   TI_SSL_CHAIN    intermediate chain file        (optional)
+#   TI_SERVER_NAME  ServerName for both vhosts     (optional; needed to share a port
+#                                                   with existing vhosts, e.g. game.example.org)
 #   TI_NODE_MAJOR   Node major version to install  (default 26, current LTS)
 
 set -euo pipefail
@@ -24,11 +29,16 @@ TI_DIR="${TI_DIR:-/opt/tactical-island}"
 TI_USER="${TI_USER:-tactical}"
 TI_NODE_PORT="${TI_NODE_PORT:-3080}"
 TI_HTTP_PORT="${TI_HTTP_PORT:-8088}"
+TI_HTTPS_PORT="${TI_HTTPS_PORT:-}"
+TI_SSL_CERT="${TI_SSL_CERT:-}"
+TI_SSL_KEY="${TI_SSL_KEY:-}"
+TI_SSL_CHAIN="${TI_SSL_CHAIN:-}"
 TI_SERVER_NAME="${TI_SERVER_NAME:-}"
 TI_NODE_MAJOR="${TI_NODE_MAJOR:-26}"
 
 SERVICE=tactical-island
-SITE_FILE="/etc/apache2/sites-available/${SERVICE}.conf"
+SITE_NAME="zz-${SERVICE}"
+SITE_FILE="/etc/apache2/sites-available/${SITE_NAME}.conf"
 UNIT_FILE="/etc/systemd/system/${SERVICE}.service"
 TI_DIR="${TI_DIR%/}"
 APP_DIR="$TI_DIR"
@@ -51,7 +61,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "$UNIT_FILE"
   systemctl daemon-reload
   if [[ -f "$SITE_FILE" ]]; then
-    a2dissite -q "${SERVICE}" || true
+    a2dissite -q "$SITE_NAME" || true
     rm -f "$SITE_FILE"
     apache2ctl configtest && systemctl reload apache2
   fi
@@ -70,7 +80,8 @@ fi
 
 [[ -f "$SRC_DIR/package.json" && -d "$SRC_DIR/src/server" ]] \
   || die "Skript muss aus dem Repository heraus laufen (scripts/install-ubuntu.sh)."
-[[ "$TI_NODE_PORT" =~ ^[0-9]+$ && "$TI_HTTP_PORT" =~ ^[0-9]+$ ]] || die "Ports müssen Zahlen sein."
+[[ "$TI_NODE_PORT" =~ ^[0-9]+$ && "$TI_HTTP_PORT" =~ ^[0-9]+$ && "$TI_HTTPS_PORT" =~ ^[0-9]*$ ]] \
+  || die "Ports müssen Zahlen sein."
 
 # ---------------------------------------------------------------- packages
 log "Pakete prüfen (curl, rsync, apache2)"
@@ -172,40 +183,74 @@ curl -fsS "http://127.0.0.1:$TI_NODE_PORT/healthz" >/dev/null \
   || die "Node-Server antwortet nicht. Log: journalctl -u $SERVICE -n 50"
 
 # ---------------------------------------------------------------- apache
-log "Apache-Module aktivieren (proxy, proxy_http, proxy_wstunnel, headers)"
-a2enmod -q proxy proxy_http proxy_wstunnel headers >/dev/null
+# Existing sites are never touched. Our site file sorts last ("zz-"), so it can
+# never become the default vhost of a port that another site already uses.
+MODS=(proxy proxy_http proxy_wstunnel headers)
+[[ -n "$TI_HTTPS_PORT" ]] && MODS+=(ssl)
+log "Apache-Module aktivieren (${MODS[*]})"
+a2enmod -q "${MODS[@]}" >/dev/null
 
-if [[ -n "$TI_SERVER_NAME" ]]; then
-  LISTEN_LINE=""
-  VHOST_ADDR="*:80"
-  NAME_LINE="ServerName $TI_SERVER_NAME"
-  URL="http://$TI_SERVER_NAME/"
-else
-  # Own port, so the default site and all existing vhosts stay untouched.
-  if grep -RqsE "^\s*Listen\s+([0-9.:*]*:)?$TI_HTTP_PORT\s*$" /etc/apache2 --exclude="${SERVICE}.conf"; then
-    die "Apache nutzt Port $TI_HTTP_PORT bereits. Anderen Port wählen: sudo TI_HTTP_PORT=... $0"
+APACHE_CONF_PATHS=(/etc/apache2/apache2.conf /etc/apache2/ports.conf /etc/apache2/conf-enabled /etc/apache2/sites-enabled /etc/apache2/mods-enabled)
+
+# Is the port already opened by a Listen directive outside our own site file?
+apache_listens() {
+  grep -RqsE "^\s*Listen\s+([^[:space:]]*:)?$1(\s|$)" "${APACHE_CONF_PATHS[@]}" \
+    --exclude="${SITE_NAME}.conf"
+}
+# Enabled vhosts of other sites on this port (from apache2ctl -S).
+other_vhosts() {
+  apache2ctl -S 2>/dev/null | grep -E "(:$1[[:space:]]|port $1[[:space:]])" \
+    | grep -oE '\(/etc/apache2/[^:)]+' | tr -d '(' | grep -v "/${SITE_NAME}.conf$" | sort -u || true
+}
+
+LISTEN_LINES=""
+prepare_port() { # $1 port, $2 protocol (http|https)
+  local port="$1" proto="$2" others
+  if apache_listens "$port"; then
+    others="$(other_vhosts "$port")"
+    if [[ -n "$others" && -z "$TI_SERVER_NAME" ]]; then
+      die "Port $port wird schon von diesen Sites genutzt:
+$others
+Entweder einen freien Port wählen oder TI_SERVER_NAME setzen (namensbasierter VirtualHost neben den bestehenden)."
+    fi
+  elif port_busy "$port" && ! grep -qs "^Listen $port" "$SITE_FILE"; then
+    die "Port $port ist von einem anderen Programm belegt. Anderen Port wählen."
+  else
+    if [[ "$proto" == https ]]; then LISTEN_LINES+="Listen $port https"$'\n'
+    else LISTEN_LINES+="Listen $port"$'\n'; fi
   fi
-  if port_busy "$TI_HTTP_PORT" && ! grep -qs "Listen $TI_HTTP_PORT" "$SITE_FILE"; then
-    die "Port $TI_HTTP_PORT ist belegt. Anderen Port wählen: sudo TI_HTTP_PORT=... $0"
+}
+prepare_port "$TI_HTTP_PORT" http
+
+SSL_LINES=""
+if [[ -n "$TI_HTTPS_PORT" ]]; then
+  [[ "$TI_HTTPS_PORT" != "$TI_HTTP_PORT" ]] || die "TI_HTTP_PORT und TI_HTTPS_PORT müssen verschieden sein."
+  prepare_port "$TI_HTTPS_PORT" https
+  if [[ -z "$TI_SSL_CERT" ]]; then
+    log "Kein Zertifikat angegeben: verwende selbstsigniertes Snakeoil-Zertifikat (Browser-Warnung)"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ssl-cert >/dev/null
+    TI_SSL_CERT=/etc/ssl/certs/ssl-cert-snakeoil.pem
+    TI_SSL_KEY=/etc/ssl/private/ssl-cert-snakeoil.key
   fi
-  LISTEN_LINE="Listen $TI_HTTP_PORT"
-  VHOST_ADDR="*:$TI_HTTP_PORT"
-  NAME_LINE=""
-  URL="http://$(hostname -I | awk '{print $1}'):$TI_HTTP_PORT/"
+  [[ -r "$TI_SSL_CERT" ]] || die "Zertifikat $TI_SSL_CERT nicht lesbar."
+  [[ -r "$TI_SSL_KEY" ]] || die "Schlüssel ${TI_SSL_KEY:-(TI_SSL_KEY fehlt)} nicht lesbar."
+  SSL_LINES="SSLEngine on
+    SSLCertificateFile $TI_SSL_CERT
+    SSLCertificateKeyFile $TI_SSL_KEY"
+  if [[ -n "$TI_SSL_CHAIN" ]]; then
+    [[ -r "$TI_SSL_CHAIN" ]] || die "Zertifikatskette $TI_SSL_CHAIN nicht lesbar."
+    SSL_LINES+=$'\n'"    SSLCertificateChainFile $TI_SSL_CHAIN"
+  fi
 fi
 
-SITE_BACKUP=""
-if [[ -f "$SITE_FILE" ]]; then
-  SITE_BACKUP="$(mktemp)"
-  cp "$SITE_FILE" "$SITE_BACKUP"
-fi
+NAME_LINE=""
+[[ -n "$TI_SERVER_NAME" ]] && NAME_LINE="ServerName $TI_SERVER_NAME"
 
-log "Apache-Site $SITE_FILE schreiben"
-cat >"$SITE_FILE" <<EOF
-# Tactical Island, generated by scripts/install-ubuntu.sh
-$LISTEN_LINE
-<VirtualHost $VHOST_ADDR>
+vhost() { # $1 port, $2 extra lines (TLS)
+  cat <<EOF
+<VirtualHost *:$1>
     $NAME_LINE
+    $2
     DocumentRoot $APP_DIR/dist/client
 
     <Directory $APP_DIR/dist/client>
@@ -236,47 +281,80 @@ $LISTEN_LINE
     CustomLog \${APACHE_LOG_DIR}/${SERVICE}_access.log combined
 </VirtualHost>
 EOF
+}
 
-a2ensite -q "$SERVICE" >/dev/null
-if ! apache2ctl configtest 2>/tmp/ti-configtest.log; then
-  cat /tmp/ti-configtest.log >&2
+SITE_BACKUP=""
+if [[ -f "$SITE_FILE" ]]; then
+  SITE_BACKUP="$(mktemp)"
+  cp "$SITE_FILE" "$SITE_BACKUP"
+fi
+WAS_ENABLED=false
+[[ -e "/etc/apache2/sites-enabled/${SITE_NAME}.conf" ]] && WAS_ENABLED=true
+
+rollback() {
   if [[ -n "$SITE_BACKUP" ]]; then
     cp "$SITE_BACKUP" "$SITE_FILE"
+    $WAS_ENABLED || a2dissite -q "$SITE_NAME" >/dev/null || true
   else
-    a2dissite -q "$SERVICE" >/dev/null || true
+    a2dissite -q "$SITE_NAME" >/dev/null 2>&1 || true
     rm -f "$SITE_FILE"
   fi
+}
+
+log "Apache-Site $SITE_FILE schreiben"
+{
+  echo "# Tactical Island, generated by scripts/install-ubuntu.sh"
+  printf '%s' "$LISTEN_LINES"
+  vhost "$TI_HTTP_PORT" ""
+  if [[ -n "$TI_HTTPS_PORT" ]]; then vhost "$TI_HTTPS_PORT" "$SSL_LINES"; fi
+} >"$SITE_FILE"
+
+a2ensite -q "$SITE_NAME" >/dev/null
+if ! apache2ctl configtest 2>/tmp/ti-configtest.log; then
+  cat /tmp/ti-configtest.log >&2
+  rollback
   die "Apache-Konfiguration ungültig, Änderung zurückgenommen. Bestehende Sites sind unverändert."
 fi
-[[ -n "$SITE_BACKUP" ]] && rm -f "$SITE_BACKUP"
-# A new Listen directive needs a restart; otherwise a graceful reload is enough.
-if [[ -n "$LISTEN_LINE" ]] && ! port_busy "$TI_HTTP_PORT"; then
-  systemctl restart apache2
-else
-  systemctl reload apache2
+# Graceful reload: running connections of other sites are not interrupted,
+# new Listen ports are opened as well.
+if ! systemctl reload apache2 || ! { sleep 1; systemctl is-active --quiet apache2; }; then
+  rollback
+  systemctl reload apache2 || systemctl restart apache2 || true
+  die "Apache-Reload fehlgeschlagen, Änderung zurückgenommen. Log: journalctl -u apache2 -n 50"
 fi
+[[ -n "$SITE_BACKUP" ]] && rm -f "$SITE_BACKUP"
 
 # ---------------------------------------------------------------- verify
-CHECK_HOST=127.0.0.1
-CHECK_PORT="$TI_HTTP_PORT"
 HOST_HDR=()
-if [[ -n "$TI_SERVER_NAME" ]]; then CHECK_PORT=80; HOST_HDR=(-H "Host: $TI_SERVER_NAME"); fi
+[[ -n "$TI_SERVER_NAME" ]] && HOST_HDR=(-H "Host: $TI_SERVER_NAME")
 sleep 1
-curl -fsS "${HOST_HDR[@]}" "http://$CHECK_HOST:$CHECK_PORT/healthz" >/dev/null \
-  || die "Apache leitet /healthz nicht weiter. Log: /var/log/apache2/${SERVICE}_error.log"
-curl -fsS "${HOST_HDR[@]}" "http://$CHECK_HOST:$CHECK_PORT/" | grep -qi '<html' \
-  || die "Apache liefert den Client nicht aus."
+check() { # $1 base URL
+  curl -kfsS "${HOST_HDR[@]}" "$1/healthz" >/dev/null \
+    || die "Apache leitet $1/healthz nicht weiter. Log: /var/log/apache2/${SERVICE}_error.log"
+  curl -kfsS "${HOST_HDR[@]}" "$1/" | grep -qi '<html' \
+    || die "Apache liefert den Client unter $1/ nicht aus."
+}
+check "http://127.0.0.1:$TI_HTTP_PORT"
+[[ -n "$TI_HTTPS_PORT" ]] && check "https://127.0.0.1:$TI_HTTPS_PORT"
+
+HOST_SHOWN="${TI_SERVER_NAME:-$(hostname -I | awk '{print $1}')}"
+URLS="http://$HOST_SHOWN:$TI_HTTP_PORT/"
+[[ -n "$TI_HTTPS_PORT" ]] && URLS+="  https://$HOST_SHOWN:$TI_HTTPS_PORT/"
 
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
-  printf '\nHinweis: ufw ist aktiv. Port freigeben mit: sudo ufw allow %s/tcp\n' "${CHECK_PORT}"
+  printf '\nHinweis: ufw ist aktiv. Port(s) freigeben mit: sudo ufw allow %s/tcp %s\n' \
+    "$TI_HTTP_PORT" "${TI_HTTPS_PORT:+&& sudo ufw allow $TI_HTTPS_PORT/tcp}"
 fi
 
-log "Tactical Island läuft: $URL"
+log "Tactical Island läuft: $URLS"
 echo "    Status:  systemctl status $SERVICE"
 echo "    Log:     journalctl -u $SERVICE -f"
 VARS=""
 [[ "$TI_DIR" != /opt/tactical-island ]] && VARS+="TI_DIR=$TI_DIR "
 [[ "$TI_HTTP_PORT" != 8088 ]] && VARS+="TI_HTTP_PORT=$TI_HTTP_PORT "
 [[ "$TI_NODE_PORT" != 3080 ]] && VARS+="TI_NODE_PORT=$TI_NODE_PORT "
+[[ -n "$TI_HTTPS_PORT" ]] && VARS+="TI_HTTPS_PORT=$TI_HTTPS_PORT "
+[[ -n "$TI_SSL_CERT" && "$TI_SSL_CERT" != /etc/ssl/certs/ssl-cert-snakeoil.pem ]] && VARS+="TI_SSL_CERT=$TI_SSL_CERT TI_SSL_KEY=$TI_SSL_KEY "
+[[ -n "$TI_SSL_CHAIN" ]] && VARS+="TI_SSL_CHAIN=$TI_SSL_CHAIN "
 [[ -n "$TI_SERVER_NAME" ]] && VARS+="TI_SERVER_NAME=$TI_SERVER_NAME "
 echo "    Update:  git pull && sudo ${VARS}./scripts/install-ubuntu.sh"
