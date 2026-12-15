@@ -81,6 +81,10 @@ export function parseAction(v: unknown): Action | null {
       return isCoord(v.at) && typeof v.unitType === 'string' && (UNIT_TYPES as string[]).includes(v.unitType)
         ? { type: 'produce', at: { x: v.at.x, y: v.at.y }, unitType: v.unitType as UnitType }
         : null;
+    case 'unload':
+      return isInt(v.transportId, 1, 1e9) && isInt(v.unitId, 1, 1e9) && isCoord(v.to)
+        ? { type: 'unload', transportId: v.transportId, unitId: v.unitId, to: { x: v.to.x, y: v.to.y } }
+        : null;
     case 'endPhase':
       return { type: 'endPhase' };
     case 'resign':

@@ -1,7 +1,7 @@
 import type { BuildingType, TerrainType, UnitType } from '../src/engine/data.js';
 import { TERRAIN } from '../src/engine/data.js';
-import type { GameMap, GameState, Tile, Unit } from '../src/engine/types.js';
-import { createGame } from '../src/engine/rules.js';
+import type { GameMap, GameRules, GameState, Tile, Unit } from '../src/engine/types.js';
+import { createGame, newUnit } from '../src/engine/rules.js';
 
 const BY_CHAR = new Map<string, TerrainType>(
   (Object.keys(TERRAIN) as TerrainType[]).map((t) => [TERRAIN[t].char, t]),
@@ -27,7 +27,7 @@ export function makeMap(
 }
 
 /** A 10x6 plain map with HQs at (0,0) and (9,5) and no starting units. */
-export function emptyGame(opts: { fog?: boolean; rows?: string[] } = {}): GameState {
+export function emptyGame(opts: { fog?: boolean; rows?: string[]; rules?: Partial<GameRules> } = {}): GameState {
   const rows = opts.rows ?? Array.from({ length: 6 }, () => '..........');
   const map = makeMap(rows, [
     { x: 0, y: 0, type: 'hq', owner: 0 },
@@ -39,6 +39,7 @@ export function emptyGame(opts: { fog?: boolean; rows?: string[] } = {}): GameSt
     map,
     seed: 42,
     fog: opts.fog ?? false,
+    rules: opts.rules,
     players: [
       { name: 'A', kind: 'human' },
       { name: 'B', kind: 'human' },
@@ -49,9 +50,7 @@ export function emptyGame(opts: { fog?: boolean; rows?: string[] } = {}): GameSt
 }
 
 export function addUnit(state: GameState, type: UnitType, owner: number, x: number, y: number, extra: Partial<Unit> = {}): Unit {
-  const u: Unit = {
-    id: state.nextUnitId++, type, owner, x, y, hp: 10, xp: 0, moved: false, attacked: false, capturing: false, ...extra,
-  };
+  const u: Unit = { ...newUnit(state, type, owner, { x, y }), ...extra };
   state.units.push(u);
   return u;
 }

@@ -15,7 +15,8 @@ export type ArmorClass = 'infantry' | 'light' | 'armor' | 'air' | 'naval';
 
 export type UnitType =
   | 'ranger' | 'scout' | 'lynx' | 'bastion' | 'mortar'
-  | 'flak' | 'dragonfly' | 'falcon' | 'cutter' | 'frigate';
+  | 'flak' | 'dragonfly' | 'falcon' | 'cutter' | 'frigate'
+  | 'supply' | 'ferry' | 'crane';
 
 /** Impassable marker for movement costs. */
 export const BLOCKED = Number.POSITIVE_INFINITY;
@@ -86,6 +87,16 @@ export interface UnitDef {
   /** Multiplier applied to incoming damage (lower = tougher). */
   toughness: number;
   canCapture: boolean;
+  /** Maximum ammunition; 0 for unarmed units. */
+  ammo: number;
+  /** Maximum fuel; movement costs fuel equal to its movement cost. */
+  fuel: number;
+  /** Fuel lost at the start of each own turn (aircraft must land to refuel). */
+  fuelUpkeep: number;
+  /** Transport capacity and accepted movement types of passengers. */
+  transport?: { capacity: number; accepts: MoveType[] };
+  /** Resupplies adjacent friendly units at the start of each own turn. */
+  supplies?: boolean;
 }
 
 export const UNITS: Record<UnitType, UnitDef> = {
@@ -93,51 +104,79 @@ export const UNITS: Record<UnitType, UnitDef> = {
     name: 'Ranger', short: 'RGR', description: 'Infanterie. Erobert Gebäude, stark im Wald.',
     cost: 100, move: 3, moveType: 'foot', domain: 'land', armor: 'infantry', vision: 2, minRange: 1, maxRange: 1, indirect: false,
     attack: { infantry: 55, light: 25, armor: 10, air: 8, naval: 0 }, toughness: 1, canCapture: true,
+    ammo: 9, fuel: 60, fuelUpkeep: 0,
   },
   scout: {
     name: 'Späher', short: 'SPH', description: 'Schneller Radbuggy mit grosser Sichtweite.',
     cost: 200, move: 7, moveType: 'wheel', domain: 'land', armor: 'light', vision: 4, minRange: 1, maxRange: 1, indirect: false,
     attack: { infantry: 60, light: 30, armor: 10, air: 0, naval: 0 }, toughness: 1, canCapture: false,
+    ammo: 8, fuel: 50, fuelUpkeep: 0,
   },
   lynx: {
     name: 'Lynx', short: 'LNX', description: 'Leichter, wendiger Kampfpanzer.',
     cost: 350, move: 6, moveType: 'track', domain: 'land', armor: 'armor', vision: 3, minRange: 1, maxRange: 1, indirect: false,
     attack: { infantry: 70, light: 60, armor: 45, air: 0, naval: 15 }, toughness: 0.85, canCapture: false,
+    ammo: 6, fuel: 50, fuelUpkeep: 0,
   },
   bastion: {
     name: 'Bastion', short: 'BST', description: 'Schwerer Panzer. Langsam, aber sehr robust.',
     cost: 600, move: 4, moveType: 'track', domain: 'land', armor: 'armor', vision: 2, minRange: 1, maxRange: 1, indirect: false,
     attack: { infantry: 85, light: 85, armor: 70, air: 0, naval: 25 }, toughness: 0.65, canCapture: false,
+    ammo: 5, fuel: 40, fuelUpkeep: 0,
   },
   mortar: {
     name: 'Mörser', short: 'MRS', description: 'Artillerie, Reichweite 2–3. Feuert nur ohne vorherige Bewegung.',
     cost: 450, move: 4, moveType: 'track', domain: 'land', armor: 'light', vision: 2, minRange: 2, maxRange: 3, indirect: true,
     attack: { infantry: 80, light: 75, armor: 55, air: 0, naval: 50 }, toughness: 1, canCapture: false,
+    ammo: 4, fuel: 40, fuelUpkeep: 0,
   },
   flak: {
     name: 'Flakwerfer', short: 'FLA', description: 'Luftabwehr. Gefährlich für alle Luftziele.',
     cost: 300, move: 5, moveType: 'track', domain: 'land', armor: 'light', vision: 3, minRange: 1, maxRange: 1, indirect: false,
     attack: { infantry: 50, light: 30, armor: 10, air: 95, naval: 0 }, toughness: 0.9, canCapture: false,
+    ammo: 6, fuel: 50, fuelUpkeep: 0,
   },
   dragonfly: {
     name: 'Libelle', short: 'LIB', description: 'Kampfhelikopter gegen Boden- und Seeziele.',
     cost: 650, move: 6, moveType: 'air', domain: 'air', armor: 'air', vision: 3, minRange: 1, maxRange: 1, indirect: false,
     attack: { infantry: 70, light: 65, armor: 50, air: 15, naval: 50 }, toughness: 0.9, canCapture: false,
+    ammo: 5, fuel: 30, fuelUpkeep: 3,
   },
   falcon: {
     name: 'Falke', short: 'FLC', description: 'Abfangjäger. Greift nur Luftziele an.',
     cost: 550, move: 9, moveType: 'air', domain: 'air', armor: 'air', vision: 4, minRange: 1, maxRange: 1, indirect: false,
     attack: { infantry: 0, light: 0, armor: 0, air: 90, naval: 0 }, toughness: 0.9, canCapture: false,
+    ammo: 5, fuel: 36, fuelUpkeep: 4,
   },
   cutter: {
     name: 'Kutter', short: 'KTR', description: 'Schnelles Patrouillenboot mit Flugabwehr.',
     cost: 300, move: 7, moveType: 'sea', domain: 'sea', armor: 'naval', vision: 3, minRange: 1, maxRange: 1, indirect: false,
     attack: { infantry: 40, light: 35, armor: 20, air: 40, naval: 50 }, toughness: 0.9, canCapture: false,
+    ammo: 6, fuel: 60, fuelUpkeep: 0,
   },
   frigate: {
     name: 'Fregatte', short: 'FRG', description: 'Schweres Kriegsschiff, Fernkampf 2–4.',
     cost: 800, move: 5, moveType: 'sea', domain: 'sea', armor: 'naval', vision: 3, minRange: 2, maxRange: 4, indirect: true,
     attack: { infantry: 75, light: 75, armor: 60, air: 0, naval: 80 }, toughness: 0.7, canCapture: false,
+    ammo: 4, fuel: 60, fuelUpkeep: 0,
+  },
+  supply: {
+    name: 'Versorger', short: 'VSG', description: 'Unbewaffneter Lastwagen. Füllt Munition und Treibstoff angrenzender Einheiten auf.',
+    cost: 250, move: 6, moveType: 'wheel', domain: 'land', armor: 'light', vision: 2, minRange: 1, maxRange: 1, indirect: false,
+    attack: { infantry: 0, light: 0, armor: 0, air: 0, naval: 0 }, toughness: 1, canCapture: false,
+    ammo: 0, fuel: 70, fuelUpkeep: 0, supplies: true,
+  },
+  ferry: {
+    name: 'Fähre', short: 'FHR', description: 'Landungsschiff. Transportiert bis zu 2 Landeinheiten.',
+    cost: 300, move: 6, moveType: 'sea', domain: 'sea', armor: 'naval', vision: 2, minRange: 1, maxRange: 1, indirect: false,
+    attack: { infantry: 0, light: 0, armor: 0, air: 0, naval: 0 }, toughness: 0.9, canCapture: false,
+    ammo: 0, fuel: 70, fuelUpkeep: 0, transport: { capacity: 2, accepts: ['foot', 'wheel', 'track'] },
+  },
+  crane: {
+    name: 'Kranich', short: 'KRN', description: 'Lastenhelikopter. Fliegt 1 Ranger, Späher oder Versorger über jedes Gelände.',
+    cost: 400, move: 7, moveType: 'air', domain: 'air', armor: 'air', vision: 2, minRange: 1, maxRange: 1, indirect: false,
+    attack: { infantry: 0, light: 0, armor: 0, air: 0, naval: 0 }, toughness: 0.9, canCapture: false,
+    ammo: 0, fuel: 40, fuelUpkeep: 3, transport: { capacity: 1, accepts: ['foot', 'wheel'] },
   },
 };
 
@@ -151,6 +190,8 @@ export const REPAIR_COST_FACTOR = 0.1;
 export const XP_LEVELS = [3, 6, 10] as const;
 export const VETERAN_BONUS = 0.1;
 export const DEFAULT_TURN_LIMIT = 60;
+/** Units at or below this share of ammo/fuel count as low on supplies. */
+export const LOW_SUPPLY = 0.3;
 
 export const FACTION_NAMES = ['Azur', 'Karmin', 'Smaragd', 'Ocker'] as const;
 

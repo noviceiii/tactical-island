@@ -34,6 +34,10 @@ export interface Unit {
   attacked: boolean;
   /** True when the unit ended its last turn on a building it is capturing. */
   capturing: boolean;
+  ammo: number;
+  fuel: number;
+  /** Units carried by a transport (they are not part of GameState.units). */
+  cargo?: Unit[];
 }
 
 export type AiLevel = 'easy' | 'normal' | 'hard';
@@ -45,9 +49,22 @@ export interface Player {
   aiLevel: AiLevel;
   energy: number;
   alive: boolean;
+  /** Simultaneous mode: the player has finished the current phase. */
+  ready: boolean;
 }
 
 export type Phase = 'move' | 'attack';
+
+export type TurnMode = 'sequential' | 'simultaneous';
+
+export interface GameRules {
+  /** sequential: players take turns; simultaneous: all players act in the same phase. */
+  turnMode: TurnMode;
+  infiniteAmmo: boolean;
+  infiniteFuel: boolean;
+}
+
+export const DEFAULT_RULES: GameRules = { turnMode: 'sequential', infiniteAmmo: false, infiniteFuel: false };
 
 export interface GameState {
   map: GameMap;
@@ -58,6 +75,7 @@ export interface GameState {
   round: number;
   turnLimit: number;
   fog: boolean;
+  rules: GameRules;
   /** PRNG state; hidden (0) in player views. */
   rng: number;
   nextUnitId: number;
@@ -71,11 +89,16 @@ export type Action =
   | { type: 'move'; unitId: number; to: Coord }
   | { type: 'attack'; unitId: number; target: Coord }
   | { type: 'produce'; at: Coord; unitType: UnitType }
+  | { type: 'unload'; transportId: number; unitId: number; to: Coord }
   | { type: 'endPhase' }
   | { type: 'resign' };
 
 export type GameEvent =
-  | { type: 'moved'; unitId: number; owner: number; path: Coord[]; ambushed: boolean }
+  | { type: 'moved'; unitId: number; owner: number; path: Coord[]; ambushed: boolean; loadedInto?: number }
+  | { type: 'unloaded'; unitId: number; transportId: number; owner: number; from: Coord; to: Coord }
+  | { type: 'resupplied'; unitId: number; at: Coord }
+  | { type: 'crashed'; unitId: number; owner: number; at: Coord }
+  | { type: 'ready'; player: number; phase: Phase }
   | {
       type: 'attacked';
       attackerId: number;
@@ -92,6 +115,7 @@ export type GameEvent =
   | { type: 'repaired'; unitId: number; at: Coord; hp: number }
   | { type: 'income'; player: number; amount: number }
   | { type: 'phase'; player: number; phase: Phase }
+  /** player = -1: a new simultaneous round for everyone. */
   | { type: 'turn'; player: number; round: number }
   | { type: 'eliminated'; player: number }
   | { type: 'gameOver'; winner: number };
@@ -107,6 +131,8 @@ export interface PlayerSetup {
   name: string;
   kind: 'human' | 'ai';
   aiLevel?: AiLevel;
+  /** Overrides GameConfig.startEnergy for this player (campaign handicaps). */
+  startEnergy?: number;
 }
 
 export interface GameConfig {
@@ -116,4 +142,5 @@ export interface GameConfig {
   fog?: boolean;
   turnLimit?: number;
   startEnergy?: number;
+  rules?: Partial<GameRules>;
 }
