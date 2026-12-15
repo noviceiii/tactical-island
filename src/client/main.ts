@@ -4,7 +4,7 @@ import { FACTION_NAMES } from '../engine/data.js';
 import { CAMPAIGN_TITLE, MISSIONS, isUnlocked, type Mission } from '../engine/campaign.js';
 import { MAP_LIST } from '../engine/maps.js';
 import { DEFAULT_RULES, type AiLevel, type GameRules, type PlayerSetup } from '../engine/types.js';
-import { audio, renderSelfTest } from './audio.js';
+import { audio, renderSelfTest, renderTrackWavBase64 } from './audio.js';
 import type { LobbyInfo } from '../shared/protocol.js';
 import { GameView, audioControls, type GameViewOptions } from './gameview.js';
 import { LocalSession, OnlineSession, clearStoredSession, loadStoredSession } from './session.js';
@@ -228,7 +228,7 @@ function startMission(m: Mission): void {
     { name, kind: 'human', startEnergy: m.playerEnergy },
     ...m.opponents.map((o) => ({ name: o.name, kind: 'ai' as const, aiLevel: o.aiLevel, startEnergy: o.startEnergy })),
   ];
-  const session = new LocalSession({ mapId: m.mapId, players, fog: m.fog, rules: m.rules, seed: m.seed, turnLimit: m.turnLimit });
+  const session = new LocalSession({ mapId: m.mapId, players, fog: m.fog, rules: { ...DEFAULT_RULES, ...m.rules }, seed: m.seed, turnLimit: m.turnLimit });
   const index = MISSIONS.indexOf(m);
   startGame(session, {
     onExit: () => showMenu(),
@@ -395,7 +395,10 @@ function startGame(session: LocalSession | OnlineSession, opts: GameViewOptions)
 }
 
 // Offline render check used by the browser smoke test.
-(window as unknown as { __tacticalIslandAudioTest?: typeof renderSelfTest }).__tacticalIslandAudioTest = renderSelfTest;
+Object.assign(window as unknown as Record<string, unknown>, {
+  __tacticalIslandAudioTest: renderSelfTest,
+  __tacticalIslandRenderWav: renderTrackWavBase64,
+});
 
 // Audio may only start after a user gesture.
 const unlockAudio = (): void => audio.unlock();

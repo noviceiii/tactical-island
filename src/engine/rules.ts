@@ -10,7 +10,8 @@ import { inBounds, tileAt } from './maps.js';
 import { nextRandom } from './rng.js';
 import {
   DEFAULT_RULES,
-  type Action, type ActionResult, type GameConfig, type GameEvent, type GameMap, type GameState, type Tile, type Unit,
+  type Action, type ActionResult, type Building, type GameConfig, type GameEvent, type GameMap, type GameState, type Tile,
+  type Unit,
 } from './types.js';
 
 export const BUILDING_VISION = 2;
@@ -48,6 +49,38 @@ export function unitById(state: GameState, id: number): Unit | undefined {
 /** The transport carrying `unitId`, if any. */
 export function carrierOf(state: GameState, unitId: number): Unit | undefined {
   return state.units.find((u) => u.cargo?.some((c) => c.id === unitId));
+}
+
+/** True when players `a` and `b` are on the same team (a player is allied with itself). */
+export function allied(state: GameState, a: number | null, b: number | null): boolean {
+  if (a === null || b === null) return false;
+  if (a === b) return true;
+  const pa = state.players[a];
+  const pb = state.players[b];
+  return !!pa && !!pb && pa.team === pb.team;
+}
+
+/** Default team of a seat: with 3+ players seats 1+2 play against 3+4; otherwise everybody alone. */
+export function defaultTeam(seat: number, players: number, alliance: GameState['rules']['alliance']): number {
+  return alliance === 'teams' && players >= 3 ? (seat < 2 ? 0 : 1) : seat;
+}
+
+/** Whether `player`'s infantry may capture building `b` (not allied; HQs are flag holders in CTF). */
+export function capturable(state: GameState, player: number, b: Building | undefined): boolean {
+  if (!b || allied(state, b.owner, player)) return false;
+  return !(state.rules.objective === 'flag' && b.type === 'hq');
+}
+
+/** The flag carried by `unitId`, if any. */
+export function flagOf(state: GameState, unitId: number): GameState['flags'][number] | undefined {
+  return state.flags.find((f) => f.carrier === unitId);
+}
+
+/** Where a flag is now: its home, the carrier's position, or null when the carrier is hidden. */
+export function flagPosition(state: GameState, flag: GameState['flags'][number]): Coord | null {
+  if (flag.carrier === null) return flag.home;
+  const u = unitById(state, flag.carrier);
+  return u ? { x: u.x, y: u.y } : null;
 }
 
 /** Whether `player` may act right now (their turn, or simultaneous and not yet ready). */
@@ -137,7 +170,7 @@ export function reachable(state: GameState, unit: Unit): Map<number, ReachNode> 
       if (!inBounds(map, n)) continue;
       const ni = tileIndex(map, n);
       const occ = occupant.get(ni);
-      if (occ && occ.owner !== unit.owner) continue;
+      if (occ && !allied(state, occ.owner, unit.owner)) continue;
       const existing = result.get(ni);
       if (occ && canLoad(occ, unit)) {
         // Boarding costs one point regardless of terrain and ends the move.
@@ -184,7 +217,7 @@ export function attackTargets(state: GameState, unit: Unit, from: Coord = unit):
   const def = UNITS[unit.type];
   if (!hasAmmo(state, unit)) return [];
   return state.units.filter((t) => {
-    if (t.owner === unit.owner) return false;
+    if (allied(state, t.owner, unit.owner)) return false;
     const d = distance(from, t);
     return d >= def.minRange && d <= def.maxRange && canTarget(def, UNITS[t.type]);
   });
@@ -249,14 +282,14 @@ export function visibility(state: GameState, player: number): Uint8Array {
     for (const c of ring(center, 0, radius)) if (inBounds(map, c)) vis[tileIndex(map, c)] = 1;
   };
   for (const u of state.units) {
-    if (u.owner !== player) continue;
+    if (!allied(state, u.owner, player)) continue;
     const def = UNITS[u.type];
     const tile = tileAt(map, u)!;
     const bonus = def.domain === 'land' && !tile.building ? TERRAIN[tile.terrain].visionBonus : 0;
     reveal(u, def.vision + bonus);
   }
   map.tiles.forEach((t, i) => {
-    if (t.building?.owner === player) reveal(indexToCoord(map, i), BUILDING_VISION);
+    if (allied(state, t.building?.owner ?? null, player)) reveal(indexToCoord(map, i), BUILDING_VISION);
   });
   return vis;
 }
@@ -267,10 +300,10 @@ export function viewFor(state: GameState, player: number | null): GameState {
   view.rng = 0;
   const p = player === null ? undefined : state.players[player];
   if (!p || !p.alive || state.winner !== null) return view;
-  for (const u of view.units) if (u.owner !== player && u.cargo) u.cargo = [];
+  for (const u of view.units) if (!allied(state, u.owner, player) && u.cargo) u.cargo = [];
   if (!state.fog) return view;
   const vis = visibility(state, player!);
-  view.units = view.units.filter((u) => u.owner === player || vis[tileIndex(state.map, u)] === 1);
+  view.units = view.units.filter((u) => allied(state, u.owner, player) || vis[tileIndex(state.map, u)] === 1);
   return view;
 }
 
@@ -291,7 +324,7 @@ export function eventsFor(
   for (const e of events) {
     switch (e.type) {
       case 'moved': {
-        if (e.owner === player) {
+        if (allied(after, e.owner, player)) {
           out.push(e);
           break;
         }
@@ -304,10 +337,10 @@ export function eventsFor(
         break;
       case 'produced':
       case 'crashed':
-        if (e.owner === player || seen(e.at)) out.push(e);
+        if (allied(after, e.owner, player) || seen(e.at)) out.push(e);
         break;
       case 'unloaded':
-        if (e.owner === player || seen(e.to)) out.push(e);
+        if (allied(after, e.owner, player) || seen(e.to)) out.push(e);
         break;
       case 'repaired':
       case 'resupplied':
@@ -366,6 +399,7 @@ export function createGame(config: GameConfig): GameState {
       energy: p.startEnergy ?? config.startEnergy ?? START_ENERGY,
       alive: true,
       ready: false,
+      team: p.team ?? defaultTeam(index, n, config.rules?.alliance ?? DEFAULT_RULES.alliance),
     })),
     current: 0,
     phase: 'move',
@@ -373,6 +407,7 @@ export function createGame(config: GameConfig): GameState {
     turnLimit: config.turnLimit ?? DEFAULT_TURN_LIMIT,
     fog: config.fog ?? true,
     rules: { ...DEFAULT_RULES, ...config.rules },
+    flags: [],
     rng: config.seed | 0,
     nextUnitId: 1,
     winner: null,
@@ -393,6 +428,14 @@ export function createGame(config: GameConfig): GameState {
       throw new Error(`Map "${map.name}" has no HQ for player ${p}`);
     }
   }
+  if (state.rules.objective === 'flag') {
+    map.tiles.forEach((tile, i) => {
+      if (tile.building?.type === 'hq' && tile.building.owner !== null) {
+        state.flags.push({ owner: tile.building.owner, home: indexToCoord(map, i), carrier: null });
+      }
+    });
+  }
+  if (new Set(state.players.map((p) => p.team)).size < 2) throw new Error('A game needs at least two teams');
   if (state.rules.turnMode === 'simultaneous') startRound(state, []);
   else startTurn(state, []);
   return state;
@@ -422,7 +465,37 @@ function eliminate(state: GameState, player: number, events: GameEvent[]): void 
   p.alive = false;
   state.units = state.units.filter((u) => u.owner !== player);
   for (const t of state.map.tiles) if (t.building?.owner === player) t.building.owner = null;
+  state.flags = state.flags.filter((f) => f.owner !== player);
   events.push({ type: 'eliminated', player });
+  syncFlags(state, events);
+}
+
+/** Returns flags home whose carrier no longer exists (destroyed, crashed, eliminated). */
+function syncFlags(state: GameState, events: GameEvent[]): void {
+  for (const f of state.flags) {
+    if (f.carrier === null || unitById(state, f.carrier)) continue;
+    f.carrier = null;
+    events.push({ type: 'flagReturned', owner: f.owner });
+  }
+}
+
+/** CTF: picks up an enemy flag or delivers a carried one after `unit` stopped on its tile. */
+function handleFlags(state: GameState, unit: Unit, events: GameEvent[]): void {
+  if (state.rules.objective !== 'flag' || UNITS[unit.type].domain !== 'land') return;
+  const at = { x: unit.x, y: unit.y };
+  const carried = flagOf(state, unit.id);
+  if (carried) {
+    const b = tileAt(state.map, at)!.building;
+    if (b?.type !== 'hq' || b.owner !== unit.owner) return;
+    events.push({ type: 'flagCaptured', owner: carried.owner, by: unit.owner, at });
+    eliminate(state, carried.owner, events);
+    checkEliminations(state, events);
+    return;
+  }
+  const flag = state.flags.find((f) => f.carrier === null && sameCoord(f.home, at) && !allied(state, f.owner, unit.owner));
+  if (!flag) return;
+  flag.carrier = unit.id;
+  events.push({ type: 'flagTaken', owner: flag.owner, by: unit.owner, unitId: unit.id, at });
 }
 
 function checkEliminations(state: GameState, events: GameEvent[]): void {
@@ -441,7 +514,7 @@ function checkEliminations(state: GameState, events: GameEvent[]): void {
 function checkVictory(state: GameState, events: GameEvent[]): void {
   if (state.winner !== null) return;
   const alive = state.players.filter((p) => p.alive);
-  if (alive.length === 1) {
+  if (alive.length > 0 && alive.every((p) => p.team === alive[0]!.team)) {
     state.winner = alive[0]!.index;
     events.push({ type: 'gameOver', winner: state.winner });
   } else if (alive.length === 0) {
@@ -475,7 +548,7 @@ function startTurnFor(state: GameState, player: number, events: GameEvent[]): vo
     u.capturing = false;
     const tile = tileAt(state.map, u)!;
     const b = tile.building;
-    if (!b || b.owner === player) continue;
+    if (!b || !capturable(state, player, b)) continue;
     const previousOwner = b.owner;
     b.owner = player;
     events.push({ type: 'captured', at: { x: u.x, y: u.y }, owner: player, previousOwner, building: b.type });
@@ -511,9 +584,9 @@ function startTurnFor(state: GameState, player: number, events: GameEvent[]): vo
     u.hp += hp;
     events.push({ type: 'repaired', unitId: u.id, at: { x: u.x, y: u.y }, hp });
   }
-  // Supply vehicles refill adjacent friendly units.
+  // Supply vehicles (own and allied) refill adjacent own units.
   for (const s of state.units) {
-    if (s.owner !== player || !UNITS[s.type].supplies) continue;
+    if (!allied(state, s.owner, player) || !UNITS[s.type].supplies) continue;
     for (const c of neighbours(s)) {
       const u = unitAt(state, c);
       if (!u || u.owner !== player) continue;
@@ -533,6 +606,7 @@ function startTurnFor(state: GameState, player: number, events: GameEvent[]): vo
     for (const u of crashed) events.push({ type: 'crashed', unitId: u.id, owner: player, at: { x: u.x, y: u.y } });
     if (crashed.length > 0) {
       state.units = state.units.filter((u) => !crashed.includes(u));
+      syncFlags(state, events);
       checkEliminations(state, events);
     }
   }
@@ -558,24 +632,29 @@ function markCaptures(state: GameState, player: number): void {
   for (const u of state.units) {
     if (u.owner !== player) continue;
     const b = tileAt(state.map, u)!.building;
-    u.capturing = UNITS[u.type].canCapture && !!b && b.owner !== player;
+    u.capturing = UNITS[u.type].canCapture && capturable(state, player, b);
   }
 }
 
 /** Applies the turn limit; returns true when the game ended. */
 function checkTurnLimit(state: GameState, events: GameEvent[]): boolean {
   if (state.round <= state.turnLimit) return false;
-  const alive = state.players.filter((p) => p.alive);
+  const teams = new Map<number, { first: number; score: number }>();
+  for (const p of state.players) {
+    if (!p.alive) continue;
+    const t = teams.get(p.team) ?? { first: p.index, score: 0 };
+    t.score += score(state, p.index);
+    teams.set(p.team, t);
+  }
   let best = -1;
   let bestScore = -1;
   let tie = false;
-  for (const p of alive) {
-    const s = score(state, p.index);
-    if (s > bestScore) {
-      best = p.index;
-      bestScore = s;
+  for (const t of teams.values()) {
+    if (t.score > bestScore) {
+      best = t.first;
+      bestScore = t.score;
       tie = false;
-    } else if (s === bestScore) tie = true;
+    } else if (t.score === bestScore) tie = true;
   }
   state.winner = tie ? -1 : best;
   events.push({ type: 'gameOver', winner: state.winner });
@@ -686,7 +765,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
       let ambushed = false;
       for (let i = 1; i < planned.length; i++) {
         const occ = unitAt(state, planned[i]!);
-        if (occ && occ.owner !== player) {
+        if (occ && !allied(state, occ.owner, player)) {
           ambushed = true;
           break;
         }
@@ -729,6 +808,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
         c.x = unit.x;
         c.y = unit.y;
       }
+      if (!boardInto) handleFlags(state, unit, events);
       break;
     }
     case 'unload': {
@@ -753,6 +833,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
         type: 'unloaded', unitId: passenger.id, transportId: transport.id, owner: player,
         from: { x: transport.x, y: transport.y }, to: { ...action.to },
       });
+      handleFlags(state, passenger, events);
       break;
     }
     case 'attack': {
@@ -764,7 +845,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
       if (def.indirect && unit.moved) return fail(input, 'Fernkampfeinheiten können nach einer Bewegung nicht feuern.');
       if (!hasAmmo(state, unit)) return fail(input, def.ammo > 0 ? 'Keine Munition.' : 'Diese Einheit ist unbewaffnet.');
       const target = unitAt(state, action.target);
-      if (!target || target.owner === player) return fail(input, 'Kein gegnerisches Ziel.');
+      if (!target || allied(state, target.owner, player)) return fail(input, 'Kein gegnerisches Ziel.');
       if (state.fog && visibility(state, player)[tileIndex(state.map, target)] !== 1) {
         return fail(input, 'Ziel nicht sichtbar.');
       }
@@ -799,6 +880,7 @@ export function applyAction(input: GameState, player: number, action: Action): A
         damage, counter, attackerDestroyed, defenderDestroyed,
       });
       state.units = state.units.filter((u) => u.hp > 0);
+      syncFlags(state, events);
       checkEliminations(state, events);
       if (simultaneous) advanceSimultaneous(state, events);
       break;

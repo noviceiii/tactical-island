@@ -15,7 +15,7 @@ export interface Mission {
   seed: number;
   fog: boolean;
   turnLimit: number;
-  rules: GameRules;
+  rules: Partial<GameRules>;
   playerEnergy: number;
   opponents: Array<{ name: string; aiLevel: AiLevel; startEnergy: number }>;
 }

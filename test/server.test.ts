@@ -100,7 +100,7 @@ describe('rooms', () => {
     manager = new RoomManager({ aiDelay: 0 });
     const host = new FakeConn();
     manager.handle(host, { t: 'create', name: 'Host', players: 3 });
-    manager.handle(host, { t: 'setOptions', mapId: 'random', fog: true, players: 3, rules: { turnMode: 'sequential', infiniteAmmo: false, infiniteFuel: false } });
+    manager.handle(host, { t: 'setOptions', mapId: 'random', fog: true, players: 3, rules: { turnMode: 'sequential', infiniteAmmo: false, infiniteFuel: false, alliance: 'ffa', objective: 'hq' } });
     manager.handle(host, { t: 'start' });
     const code = host.last('welcome')!.code;
     manager.handle(host, { t: 'action', action: { type: 'endPhase' } });
@@ -115,8 +115,8 @@ describe('rooms', () => {
     manager = new RoomManager({ aiDelay: 0 });
     const host = new FakeConn();
     manager.handle(host, { t: 'create', name: 'Host', players: 2 });
-    manager.handle(host, { t: 'setOptions', mapId: 'twin-reef', fog: true, players: 2, rules: { turnMode: 'simultaneous', infiniteAmmo: true, infiniteFuel: true } });
-    expect(host.last('lobby')!.lobby.rules).toEqual({ turnMode: 'simultaneous', infiniteAmmo: true, infiniteFuel: true });
+    manager.handle(host, { t: 'setOptions', mapId: 'twin-reef', fog: true, players: 2, rules: { turnMode: 'simultaneous', infiniteAmmo: true, infiniteFuel: true, alliance: 'ffa', objective: 'hq' } });
+    expect(host.last('lobby')!.lobby.rules).toEqual({ turnMode: 'simultaneous', infiniteAmmo: true, infiniteFuel: true, alliance: 'ffa', objective: 'hq' });
     manager.handle(host, { t: 'start' });
     const code = host.last('welcome')!.code;
     for (let i = 0; i < 400 && !manager.getState(code)!.players[1]!.ready; i++) await tick(1);

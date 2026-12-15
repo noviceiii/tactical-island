@@ -58,9 +58,10 @@ const isStr = (v: unknown, max: number): v is string => typeof v === 'string' &&
 const isCoord = (v: unknown): v is { x: number; y: number } =>
   isObj(v) && isInt(v.x, 0, 255) && isInt(v.y, 0, 255) && Object.keys(v).length === 2;
 
-function isRules(v: unknown): v is { turnMode: 'sequential' | 'simultaneous'; infiniteAmmo: boolean; infiniteFuel: boolean } {
+function isRules(v: unknown): v is GameRules {
   return isObj(v) && (v.turnMode === 'sequential' || v.turnMode === 'simultaneous')
-    && typeof v.infiniteAmmo === 'boolean' && typeof v.infiniteFuel === 'boolean';
+    && typeof v.infiniteAmmo === 'boolean' && typeof v.infiniteFuel === 'boolean'
+    && (v.alliance === 'ffa' || v.alliance === 'teams') && (v.objective === 'hq' || v.objective === 'flag');
 }
 
 export function cleanName(name: string): string {
@@ -126,7 +127,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return isStr(v.mapId, 32) && typeof v.fog === 'boolean' && isInt(v.players, 2, 4) && isRules(v.rules)
         ? {
             t: 'setOptions', mapId: v.mapId, fog: v.fog, players: v.players,
-            rules: { turnMode: v.rules.turnMode, infiniteAmmo: v.rules.infiniteAmmo, infiniteFuel: v.rules.infiniteFuel },
+            rules: {
+              turnMode: v.rules.turnMode, infiniteAmmo: v.rules.infiniteAmmo, infiniteFuel: v.rules.infiniteFuel,
+              alliance: v.rules.alliance, objective: v.rules.objective,
+            },
           }
         : null;
     case 'start':

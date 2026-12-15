@@ -482,3 +482,57 @@ export async function renderSelfTest(seconds = 6): Promise<Record<string, { rms:
   }
   return out;
 }
+
+/** Renders a whole soundtrack offline (stereo, 44.1 kHz) with a short reverb/delay tail. */
+export async function renderTrack(id: string, tailSeconds = 2): Promise<AudioBuffer> {
+  const track = TRACKS[id as keyof typeof TRACKS];
+  if (!track) throw new Error(`Unknown track ${id}`);
+  const sections = track.arrangement.map((name) => prepare(track.sections[name]!));
+  const length = sections.reduce((sum, p) => sum + (p.section.bars * 16 * 60) / track.bpm / 4, 0);
+  const ctx = new OfflineAudioContext(2, Math.round(44100 * (length + tailSeconds)), 44100);
+  // A little headroom: the stereo mix peaks slightly higher than the mono self-test.
+  const master = ctx.createGain();
+  master.gain.value = 0.85;
+  master.connect(ctx.destination);
+  const buses = createBuses(ctx, master);
+  let t = 0;
+  for (const p of sections) t += scheduleSection(ctx, buses, p, t, track.bpm);
+  return ctx.startRendering();
+}
+
+/** Renders a track to 16-bit PCM WAV bytes, base64 encoded (used for exporting the soundtrack). */
+export async function renderTrackWavBase64(id: string): Promise<string> {
+  const buffer = await renderTrack(id);
+  const channels = buffer.numberOfChannels;
+  const frames = buffer.length;
+  const bytes = new Uint8Array(44 + frames * channels * 2);
+  const view = new DataView(bytes.buffer);
+  const text = (offset: number, s: string): void => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + frames * channels * 2, true);
+  text(8, 'WAVE');
+  text(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, buffer.sampleRate, true);
+  view.setUint32(28, buffer.sampleRate * channels * 2, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, frames * channels * 2, true);
+  const data = Array.from({ length: channels }, (_, c) => buffer.getChannelData(c));
+  let offset = 44;
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < channels; c++) {
+      const v = Math.max(-1, Math.min(1, data[c]![i]!));
+      view.setInt16(offset, Math.round(v * 32767), true);
+      offset += 2;
+    }
+  }
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}

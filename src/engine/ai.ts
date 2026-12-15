@@ -6,8 +6,8 @@ import { distance, neighbours, type Coord } from './hex.js';
 import { inBounds, tileAt } from './maps.js';
 import { Rng } from './rng.js';
 import {
-  applyAction, attackTargets, canAct, canCounter, coverAt, forecastDamage, indexToCoord, lowOnSupplies, moveCost,
-  reachable, tileIndex, unitAt, unloadTargets, viewFor,
+  allied, applyAction, attackTargets, canAct, canCounter, capturable, coverAt, flagOf, forecastDamage, indexToCoord,
+  lowOnSupplies, moveCost, reachable, tileIndex, unitAt, unloadTargets, viewFor,
 } from './rules.js';
 import type { Action, ActionResult, AiLevel, GameState, Unit } from './types.js';
 
@@ -26,6 +26,7 @@ const PROFILES: Record<AiLevel, LevelProfile> = {
 };
 
 const STEP_WEIGHT = 18;
+const MAX_ARMY = 28;
 
 interface Ctx {
   view: GameState;
@@ -34,7 +35,25 @@ interface Ctx {
   rng: Rng;
   enemies: Unit[];
   own: Unit[];
+  /** Scales the danger penalty: lower when stronger than the enemy or late in the game. */
+  caution: number;
   fields: Map<string, Float64Array>;
+}
+
+/** Army value of units (cost weighted by health). */
+function armyValue(units: Unit[]): number {
+  return units.reduce((sum, u) => sum + (UNITS[u.type].cost * u.hp) / MAX_HP, 0);
+}
+
+/**
+ * Two careful armies otherwise wait for each other forever. Superiority and the
+ * approaching turn limit both make the AI accept more risk.
+ */
+function cautionFor(view: GameState, own: Unit[], enemies: Unit[]): number {
+  const ratio = armyValue(enemies) / Math.max(1, armyValue(own));
+  const strength = Math.min(1, Math.max(0.15, ratio)) ** 2;
+  const time = Math.max(0.3, 1 - view.round / Math.max(1, view.turnLimit));
+  return strength * time;
 }
 
 /** Multi-source Dijkstra distance field for a move type (units ignored). */
@@ -90,13 +109,31 @@ function buildingCoords(view: GameState, pred: (owner: number | null, type: Buil
 /** Where a unit wants to go strategically: buildings for capturers, enemies otherwise. */
 function goalField(ctx: Ctx, def: UnitDef): Float64Array {
   const { view, player } = ctx;
-  if (def.canCapture) return field(ctx, 'capture', def.moveType, () => buildingCoords(view, (o) => o !== player));
+  if (def.canCapture) {
+    return field(ctx, 'capture', def.moveType, () => [
+      ...buildingCoords(view, (o, type) => capturable(view, player, { owner: o, type })),
+      ...enemyFlags(ctx),
+    ]);
+  }
   return field(ctx, `enemy-${def.armor}-${def.attack.air > 0}-${def.attack.naval > 0}`, def.moveType, () => {
     const pts: Coord[] = ctx.enemies.filter((e) => def.attack[UNITS[e.type].armor] > 0).map((e) => ({ x: e.x, y: e.y }));
-    for (const c of buildingCoords(view, (o, type) => o !== null && o !== player && type === 'hq')) pts.push(c);
-    if (pts.length === 0) for (const c of buildingCoords(view, (o) => o !== player)) pts.push(c);
+    for (const c of buildingCoords(view, (o, type) => o !== null && !allied(view, o, player) && type === 'hq')) pts.push(c);
+    if (pts.length === 0) for (const c of buildingCoords(view, (o) => !allied(view, o, player))) pts.push(c);
     return pts;
   });
+}
+
+/** CTF: enemy flags waiting at their home HQ. */
+function enemyFlags(ctx: Ctx): Coord[] {
+  return ctx.view.flags.filter((f) => f.carrier === null && !allied(ctx.view, f.owner, ctx.player)).map((f) => f.home);
+}
+
+/** CTF: about half of the land combat units go straight for the enemy flags. */
+function isRaider(ctx: Ctx, u: Unit): boolean {
+  const def = UNITS[u.type];
+  if (ctx.view.rules.objective !== 'flag' || def.domain !== 'land' || def.supplies || def.indirect) return false;
+  if (u.id % 2 !== 0 || flagOf(ctx.view, u.id)) return false;
+  return Number.isFinite(field(ctx, 'flags', def.moveType, () => enemyFlags(ctx))[tileIndex(ctx.view.map, u)]!);
 }
 
 function repairField(ctx: Ctx, def: UnitDef): Float64Array {
@@ -121,6 +158,8 @@ function attackValue(view: GameState, attacker: Unit, defender: Unit): number {
   const defCost = UNITS[defender.type].cost;
   let value = (dmg * defCost) / MAX_HP;
   if (dmg >= defender.hp) value += defCost * 0.5;
+  // Stopping a flag carrier is worth almost any sacrifice.
+  if (flagOf(view, defender.id)) value += dmg >= defender.hp ? 2000 : 300;
   else if (canCounter(view, attacker, defender)) {
     const hurt = { ...defender, hp: defender.hp - dmg };
     const counter = forecastDamage(view, hurt, attacker).expected;
@@ -181,7 +220,7 @@ function scoreTile(ctx: Ctx, unit: Unit, at: Coord, stay: boolean): number {
   }
 
   const b = tile.building;
-  if (def.canCapture && b && b.owner !== player) {
+  if (def.canCapture && b && capturable(view, player, b)) {
     score += b.type === 'hq' ? 2500 : 700;
     if (stay && unit.capturing) score += 3000;
   }
@@ -192,7 +231,14 @@ function scoreTile(ctx: Ctx, unit: Unit, at: Coord, stay: boolean): number {
     if (Number.isFinite(d)) score -= d * STEP_WEIGHT * weight;
     else score -= 60 * STEP_WEIGHT * weight;
   };
-  if (def.transport) {
+  const carried = flagOf(view, unit.id);
+  const raider = isRaider(ctx, unit);
+  const ownHq = (): Coord[] => buildingCoords(view, (o, type) => o === player && type === 'hq');
+  if (def.domain === 'land' && !carried && enemyFlags(ctx).some((f) => f.x === at.x && f.y === at.y)) score += 4000;
+  if (carried) {
+    if (b?.type === 'hq' && b.owner === player) score += 8000;
+    towards(field(ctx, 'own-hq', def.moveType, ownHq), 3);
+  } else if (def.transport) {
     if ((unit.cargo?.length ?? 0) > 0) {
       towards(field(ctx, `landing-${unit.id}`, def.moveType, () => landingSources(ctx, unit)), 1.2);
     } else {
@@ -218,12 +264,15 @@ function scoreTile(ctx: Ctx, unit: Unit, at: Coord, stay: boolean): number {
       for (const c of buildingCoords(view, (o, type) => o === player && type === 'shipyard')) pts.push(...neighbours(c));
       return pts;
     }), 1);
+  } else if (raider) {
+    towards(field(ctx, 'flags', def.moveType, () => enemyFlags(ctx)), 1.3);
   } else {
     towards(goalField(ctx, def), def.indirect ? 0.5 : 1);
   }
 
-  // Safety and cover.
-  score -= threatAt(ctx, unit, at) * profile.dangerWeight * (isArmed(def) ? 1 : 1.6);
+  // Safety and cover. Raiders and flag carriers accept much more risk.
+  const boldness = raider || carried ? 0.3 : 1;
+  score -= threatAt(ctx, unit, at) * profile.dangerWeight * ctx.caution * boldness * (isArmed(def) ? 1 : 1.6);
   score += coverAt(tile, def) * 120;
   if (b && b.owner === player && BUILDINGS[b.type].produces !== null) score -= 90;
   if (b && b.owner === player && unit.hp < MAX_HP && BUILDINGS[b.type].repairs.includes(def.domain)) score += (MAX_HP - unit.hp) * 25;
@@ -293,12 +342,14 @@ function chooseProduction(ctx: Ctx): Action | null {
   const enemyAir = ctx.enemies.filter((e) => UNITS[e.type].domain === 'air').length;
   const enemyNaval = ctx.enemies.filter((e) => UNITS[e.type].domain === 'sea').length;
   const enemyArmor = ctx.enemies.filter((e) => UNITS[e.type].armor === 'armor').length;
-  const capturable = buildingCoords(view, (o) => o !== player).length;
+  const capturableCount = buildingCoords(view, (o, type) => capturable(view, player, { owner: o, type })).length;
   const landArmy = ctx.own.filter((u) => UNITS[u.type].domain === 'land' && isArmed(UNITS[u.type])).length;
   const strandedCount = ctx.own.filter((u) => stranded(ctx, u)).length;
   const finiteSupplies = !view.rules.infiniteAmmo || !view.rules.infiniteFuel;
   const energy = me.energy;
 
+  // Endless production only jams the map; beyond this the AI saves for repairs.
+  if (ctx.own.length >= MAX_ARMY) return null;
   const buildings = buildingCoords(view, (o, type) => o === player && BUILDINGS[type].produces !== null)
     .filter((c) => !unitAt(view, c));
   for (const at of buildings) {
@@ -307,7 +358,7 @@ function chooseProduction(ctx: Ctx): Action | null {
     let wishes: UnitType[];
     if (domain === 'land') {
       wishes = [];
-      if (count('ranger') < Math.min(4, 1 + capturable)) wishes.push('ranger');
+      if (count('ranger') < Math.min(4, 1 + capturableCount)) wishes.push('ranger');
       if (finiteSupplies && landArmy >= 4 && count('supply') < 1 + Math.floor(landArmy / 10)) wishes.push('supply');
       if (enemyAir > count('flak')) wishes.push('flak');
       if (enemyArmor > 1) wishes.push('bastion', 'mortar');
@@ -354,13 +405,16 @@ function chooseAttack(ctx: Ctx): Action | null {
  */
 export function chooseAction(view: GameState, player: number, level: AiLevel, seed: number): Action {
   if (!canAct(view, player)) return { type: 'endPhase' };
+  const enemies = view.units.filter((u) => !allied(view, u.owner, player));
+  const own = view.units.filter((u) => u.owner === player);
   const ctx: Ctx = {
     view,
     player,
     profile: PROFILES[level],
     rng: new Rng(seed ^ Math.imul(view.version + 1, 2654435761) ^ (player * 7919)),
-    enemies: view.units.filter((u) => u.owner !== player),
-    own: view.units.filter((u) => u.owner === player),
+    enemies,
+    own,
+    caution: cautionFor(view, own, enemies),
     fields: new Map(),
   };
   if (view.phase === 'move') return chooseUnload(ctx) ?? chooseMove(ctx) ?? chooseProduction(ctx) ?? { type: 'endPhase' };
