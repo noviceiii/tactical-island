@@ -2,7 +2,7 @@
 // of everything the client sends.
 
 import { UNIT_TYPES, type UnitType } from '../engine/data.js';
-import type { Action, AiLevel, GameEvent, GameState } from '../engine/types.js';
+import type { Action, AiLevel, GameEvent, GameRules, GameState } from '../engine/types.js';
 
 export type SlotKind = 'open' | 'human' | 'ai';
 
@@ -19,6 +19,7 @@ export interface LobbyInfo {
   hostSeat: number;
   mapId: string;
   fog: boolean;
+  rules: GameRules;
   seed: number;
   slots: SlotInfo[];
   started: boolean;
@@ -29,7 +30,7 @@ export type ClientMessage =
   | { t: 'join'; code: string; name: string }
   | { t: 'resume'; code: string; token: string }
   | { t: 'setSlot'; seat: number; kind: 'open' | 'ai'; aiLevel: AiLevel }
-  | { t: 'setOptions'; mapId: string; fog: boolean; players: number }
+  | { t: 'setOptions'; mapId: string; fog: boolean; players: number; rules: GameRules }
   | { t: 'start' }
   | { t: 'action'; action: Action }
   | { t: 'chat'; text: string }
@@ -56,6 +57,11 @@ const isInt = (v: unknown, min: number, max: number): v is number =>
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 const isCoord = (v: unknown): v is { x: number; y: number } =>
   isObj(v) && isInt(v.x, 0, 255) && isInt(v.y, 0, 255) && Object.keys(v).length === 2;
+
+function isRules(v: unknown): v is { turnMode: 'sequential' | 'simultaneous'; infiniteAmmo: boolean; infiniteFuel: boolean } {
+  return isObj(v) && (v.turnMode === 'sequential' || v.turnMode === 'simultaneous')
+    && typeof v.infiniteAmmo === 'boolean' && typeof v.infiniteFuel === 'boolean';
+}
 
 export function cleanName(name: string): string {
   // Remove control characters and collapse whitespace.
@@ -117,8 +123,11 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         ? { t: 'setSlot', seat: v.seat, kind: v.kind, aiLevel: v.aiLevel as AiLevel }
         : null;
     case 'setOptions':
-      return isStr(v.mapId, 32) && typeof v.fog === 'boolean' && isInt(v.players, 2, 4)
-        ? { t: 'setOptions', mapId: v.mapId, fog: v.fog, players: v.players }
+      return isStr(v.mapId, 32) && typeof v.fog === 'boolean' && isInt(v.players, 2, 4) && isRules(v.rules)
+        ? {
+            t: 'setOptions', mapId: v.mapId, fog: v.fog, players: v.players,
+            rules: { turnMode: v.rules.turnMode, infiniteAmmo: v.rules.infiniteAmmo, infiniteFuel: v.rules.infiniteFuel },
+          }
         : null;
     case 'start':
       return { t: 'start' };

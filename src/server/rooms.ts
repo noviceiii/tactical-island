@@ -2,10 +2,10 @@
 // every action is validated by the engine and each seat only receives its view.
 
 import { randomBytes, randomInt } from 'node:crypto';
-import { aiStep } from '../engine/ai.js';
+import { aiPlayersToAct, aiStep } from '../engine/ai.js';
 import { MAP_LIST, getMap } from '../engine/maps.js';
 import { applyAction, createGame, eventsFor, viewFor } from '../engine/rules.js';
-import type { AiLevel, GameEvent, GameState } from '../engine/types.js';
+import { DEFAULT_RULES, type AiLevel, type GameEvent, type GameRules, type GameState } from '../engine/types.js';
 import type { ClientMessage, LobbyInfo, ServerMessage, SlotKind } from '../shared/protocol.js';
 
 export interface Connection {
@@ -26,8 +26,11 @@ interface Room {
   hostSeat: number;
   mapId: string;
   fog: boolean;
+  rules: GameRules;
   seed: number;
   slots: Slot[];
+  /** Round-robin pointer over AI players in simultaneous mode. */
+  aiTurn: number;
   state: GameState | null;
   aiTimer: ReturnType<typeof setTimeout> | null;
   lastActivity: number;
@@ -157,6 +160,7 @@ export class RoomManager {
         }
         room.mapId = info.id;
         room.fog = msg.fog;
+        room.rules = { ...msg.rules };
         this.broadcastLobby(room);
         return;
       }
@@ -169,6 +173,7 @@ export class RoomManager {
           map,
           seed: room.seed,
           fog: room.fog,
+          rules: room.rules,
           players: room.slots.map((s) => ({ name: s.name, kind: s.kind === 'ai' ? 'ai' : 'human', aiLevel: s.aiLevel })),
         });
         this.broadcastGame(room, null, []);
@@ -206,7 +211,8 @@ export class RoomManager {
         : { kind: 'ai' as const, name: aiName(seat, 'normal'), aiLevel: 'normal' as const, token: null, conn: null });
     const mapId = players === 2 ? 'twin-reef' : 'four-winds';
     const room: Room = {
-      code, hostSeat: 0, mapId, fog: true, seed: 0, slots, state: null, aiTimer: null, lastActivity: this.now(),
+      code, hostSeat: 0, mapId, fog: true, rules: { ...DEFAULT_RULES }, seed: 0, slots, state: null, aiTimer: null,
+      aiTurn: 0, lastActivity: this.now(),
     };
     this.rooms.set(code, room);
     this.seatOf.set(conn.id, { room, seat: 0 });
@@ -284,14 +290,15 @@ export class RoomManager {
 
   private scheduleAi(room: Room): void {
     if (room.aiTimer || !room.state || room.state.winner !== null) return;
-    const current = room.state.players[room.state.current]!;
-    if (current.kind !== 'ai') return;
+    if (aiPlayersToAct(room.state).length === 0) return;
     room.aiTimer = setTimeout(() => {
       room.aiTimer = null;
       if (!this.rooms.has(room.code) || !room.state || room.state.winner !== null) return;
-      if (room.state.players[room.state.current]!.kind !== 'ai') return;
+      const actors = aiPlayersToAct(room.state);
+      if (actors.length === 0) return;
+      const player = actors[room.aiTurn++ % actors.length]!;
       const before = room.state;
-      const result = aiStep(before);
+      const result = aiStep(before, player);
       room.state = result.state;
       this.broadcastGame(room, before, result.events);
       this.scheduleAi(room);
@@ -317,6 +324,7 @@ function lobbyInfo(room: Room): LobbyInfo {
     hostSeat: room.hostSeat,
     mapId: room.mapId,
     fog: room.fog,
+    rules: room.rules,
     seed: room.seed,
     started: room.state !== null,
     slots: room.slots.map((s, seat) => ({

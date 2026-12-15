@@ -3,7 +3,7 @@
 import { MAX_HP, UNITS, veteranLevel } from '../engine/data.js';
 import { hexToPixel, neighbours, pixelToHex, type Coord } from '../engine/hex.js';
 import { inBounds, tileAt } from '../engine/maps.js';
-import { indexToCoord, tileIndex } from '../engine/rules.js';
+import { canAct, indexToCoord, lowOnSupplies, tileIndex } from '../engine/rules.js';
 import type { GameState, Unit } from '../engine/types.js';
 import { MINIMAP_COLORS, SPRITE_R, SpriteCache, factionColor, hexPath } from './sprites.js';
 
@@ -341,7 +341,7 @@ export class Renderer {
       const { px, py } = this.unitPos(u, now);
       const def = UNITS[u.type];
       const sp = this.sprites.unit(u.type, u.owner);
-      const done = u.owner === s.current && (s.phase === 'move' ? u.moved : u.attacked || (def.indirect && u.moved));
+      const done = canAct(s, u.owner) && (s.phase === 'move' ? u.moved && !u.cargo?.some((c) => !c.moved) : u.attacked || (def.indirect && u.moved));
       const bob = def.domain === 'air' && !reducedMotion() ? Math.sin(now / 400 + u.id) * r * 0.04 - r * 0.08 : 0;
       ctx.globalAlpha = done ? 0.55 : 1;
       const w = sp.width * unitScale;
@@ -370,6 +370,37 @@ export class Renderer {
           ctx.fillStyle = '#fff';
           ctx.fillText(String(u.hp), tx, ty);
         }
+      }
+      // Cargo counter on transports.
+      if (u.cargo && u.cargo.length > 0) {
+        const bx = px + r * 0.5;
+        const by = py - r * 0.5;
+        ctx.fillStyle = '#0b1524';
+        ctx.strokeStyle = '#7cf2e6';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(bx, by, r * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#7cf2e6';
+        ctx.font = `700 ${Math.round(r * 0.26)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(u.cargo.length), bx, by + 0.5);
+      }
+      // Low on ammunition or fuel.
+      if (u.owner === this.viewer && lowOnSupplies(s, u)) {
+        const wx = px - r * 0.5;
+        const wy = py + r * 0.42;
+        ctx.fillStyle = '#f2b84b';
+        ctx.beginPath();
+        ctx.moveTo(wx, wy - r * 0.18);
+        ctx.lineTo(wx + r * 0.17, wy + r * 0.12);
+        ctx.lineTo(wx - r * 0.17, wy + r * 0.12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#0b1524';
+        ctx.fillRect(wx - r * 0.02, wy - r * 0.07, r * 0.04, r * 0.1);
       }
       const lvl = veteranLevel(u.xp);
       for (let k = 0; k < lvl; k++) {

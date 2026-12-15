@@ -1,10 +1,10 @@
 // Game sessions: a local session (solo vs AI / hotseat) running the engine in the
 // browser, and an online session talking to the authoritative server.
 
-import { aiStep } from '../engine/ai.js';
+import { aiPlayersToAct, aiStep } from '../engine/ai.js';
 import { getMap } from '../engine/maps.js';
-import { applyAction, createGame, eventsFor, viewFor } from '../engine/rules.js';
-import type { Action, GameEvent, GameState, PlayerSetup } from '../engine/types.js';
+import { applyAction, canAct, createGame, eventsFor, viewFor } from '../engine/rules.js';
+import type { Action, GameEvent, GameRules, GameState, PlayerSetup } from '../engine/types.js';
 import type { ClientMessage, LobbyInfo, ServerMessage } from '../shared/protocol.js';
 
 export interface GameUpdate {
@@ -33,6 +33,8 @@ export interface LocalConfig {
   players: PlayerSetup[];
   fog: boolean;
   seed: number;
+  rules: GameRules;
+  turnLimit?: number;
 }
 
 export class LocalSession implements Session {
@@ -45,25 +47,31 @@ export class LocalSession implements Session {
   private viewer: number;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  private handoverPending = false;
+  private aiTurn = 0;
   private readonly humans: number[];
 
   constructor(cfg: LocalConfig, private readonly aiDelay = 380) {
-    this.state = createGame({ map: getMap(cfg.mapId, cfg.players.length, cfg.seed), players: cfg.players, seed: cfg.seed, fog: cfg.fog });
+    this.state = createGame({
+      map: getMap(cfg.mapId, cfg.players.length, cfg.seed), players: cfg.players, seed: cfg.seed, fog: cfg.fog,
+      rules: cfg.rules, turnLimit: cfg.turnLimit,
+    });
     this.humans = cfg.players.map((p, i) => (p.kind === 'human' ? i : -1)).filter((i) => i >= 0);
     this.viewer = this.humans[0] ?? 0;
   }
 
   start(): void {
     this.publish(null, []);
-    this.afterChange(null);
+    this.afterChange();
   }
 
   canControl(player: number): boolean {
-    return this.state.players[player]?.kind === 'human' && this.state.current === player && this.viewer === player;
+    return this.state.players[player]?.kind === 'human' && this.viewer === player && !this.handoverPending
+      && canAct(this.state, player);
   }
 
   send(action: Action): void {
-    const player = action.type === 'resign' ? this.viewer : this.state.current;
+    const player = this.viewer;
     const before = this.state;
     const r = applyAction(before, player, action);
     if (!r.ok) {
@@ -72,7 +80,7 @@ export class LocalSession implements Session {
     }
     this.state = r.state;
     this.publish(before, r.events);
-    this.afterChange(before);
+    this.afterChange();
   }
 
   chat(): void {}
@@ -83,8 +91,7 @@ export class LocalSession implements Session {
   }
 
   private publish(before: GameState | null, events: GameEvent[]): void {
-    const allAi = this.humans.length === 0;
-    const viewer = allAi ? null : this.viewer;
+    const viewer = this.humans.length === 0 ? null : this.viewer;
     this.onUpdate?.({
       view: viewFor(this.state, viewer),
       events: before && viewer !== null ? eventsFor(events, before, this.state, viewer) : events,
@@ -92,30 +99,36 @@ export class LocalSession implements Session {
     });
   }
 
-  private afterChange(_before: GameState | null): void {
+  /** Runs AI players and hands the device to the next human who has to act. */
+  private afterChange(): void {
     if (this.disposed || this.state.winner !== null) return;
-    const current = this.state.players[this.state.current]!;
-    if (current.kind === 'ai') {
+    if (!this.timer && aiPlayersToAct(this.state).length > 0) {
       this.timer = setTimeout(() => {
         this.timer = null;
-        if (this.disposed) return;
+        if (this.disposed || this.state.winner !== null) return;
+        const actors = aiPlayersToAct(this.state);
+        if (actors.length === 0) return;
         const before = this.state;
-        const r = aiStep(before);
+        const r = aiStep(before, actors[this.aiTurn++ % actors.length]);
         this.state = r.state;
         this.publish(before, r.events);
-        this.afterChange(before);
+        this.afterChange();
       }, this.aiDelay);
-      return;
     }
-    if (current.index !== this.viewer) {
-      const next = current.index;
-      const switchTo = (): void => {
-        this.viewer = next;
-        this.publish(null, []);
-      };
-      if (this.state.fog && this.onHandover) this.onHandover(next, switchTo);
-      else switchTo();
-    }
+    if (this.handoverPending) return;
+    const waiting = this.humans.filter((h) => canAct(this.state, h));
+    if (waiting.length === 0 || waiting.includes(this.viewer)) return;
+    const next = waiting[0]!;
+    const switchTo = (): void => {
+      this.handoverPending = false;
+      this.viewer = next;
+      this.publish(null, []);
+      this.afterChange();
+    };
+    if (this.state.fog && this.onHandover && this.humans.length > 1) {
+      this.handoverPending = true;
+      this.onHandover(next, switchTo);
+    } else switchTo();
   }
 }
 
@@ -237,7 +250,7 @@ export class OnlineSession implements Session {
   }
 
   canControl(player: number): boolean {
-    return player === this.seat && this.view?.current === player;
+    return player === this.seat && !!this.view && canAct(this.view, player);
   }
 
   send(action: Action): void {

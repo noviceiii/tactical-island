@@ -69,6 +69,38 @@ try {
   await page.screenshot({ path: `${OUT}/help.png` });
   check(await page.locator('.modal h2', { hasText: 'Hilfe' }).isVisible(), 'help dialog opens');
 
+  // Audio: render both soundtracks offline and check they are audible and finite.
+  const levels = await page.evaluate(() => window.__tacticalIslandAudioTest(4));
+  check(Object.values(levels).every((v) => Number.isFinite(v.rms) && v.rms > 0.01 && v.peak < 1), `soundtracks render audible, unclipped audio ${JSON.stringify(levels)}`);
+
+  // Campaign mission 1 starts with a briefing.
+  const camp = await newPage();
+  await camp.goto(BASE);
+  await camp.getByRole('button', { name: 'Starten' }).first().click();
+  await camp.waitForSelector('.modal h2');
+  check((await camp.locator('.modal h2').textContent()).includes('Landung'), 'campaign briefing shown');
+  await camp.screenshot({ path: `${OUT}/campaign-briefing.png` });
+  await camp.getByRole('button', { name: /Los geht/ }).click();
+  await camp.close();
+
+  // Simultaneous local game: AI acts while it is our phase.
+  const sim = await newPage();
+  await sim.goto(BASE);
+  await sim.getByLabel('Spielmodus').first().selectOption('simultaneous');
+  await sim.getByRole('button', { name: 'Spiel starten' }).click();
+  await sim.waitForSelector('canvas.board');
+  await sim.waitForFunction(() => document.querySelector('.hud-top')?.textContent?.includes('Alle gleichzeitig'));
+  await sim.keyboard.press(' ');
+  // Our move phase is done; the attack phase starts once the AI is ready too.
+  await sim.waitForFunction(() => document.querySelector('.phases .on')?.textContent?.includes('Angriff')
+    && !document.querySelector('.bottom-bar .btn.primary')?.hasAttribute('disabled'), null, { timeout: 60_000 });
+  await sim.keyboard.press(' ');
+  await sim.waitForFunction(() => document.querySelector('.hud-top .stat b')?.textContent === '2', null, { timeout: 60_000 });
+  await sim.waitForTimeout(800);
+  await sim.screenshot({ path: `${OUT}/simultaneous.png` });
+  check(true, 'simultaneous mode reached round 2');
+  await sim.close();
+
   // Online: host + guest.
   const host = await newPage();
   await host.goto(BASE);

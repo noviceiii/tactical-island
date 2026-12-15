@@ -603,6 +603,71 @@ export function drawUnitIcon(ctx: CanvasRenderingContext2D, type: UnitType, x: n
         ctx.stroke();
       }
       break;
+    case 'supply':
+      // Truck with a fuel tank and cross marker.
+      ctx.beginPath();
+      ctx.roundRect(-40, -14, 54, 26, 4);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(16, 12);
+      ctx.lineTo(16, -8);
+      ctx.lineTo(30, -8);
+      ctx.lineTo(40, 2);
+      ctx.lineTo(40, 12);
+      ctx.closePath();
+      ctx.fill();
+      for (const wx of [-26, 2, 28]) {
+        ctx.beginPath();
+        ctx.arc(wx, 16, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(-17, -9, 8, 18);
+      ctx.fillRect(-22, -4, 18, 8);
+      break;
+    case 'ferry':
+      ctx.beginPath();
+      ctx.moveTo(-44, -4);
+      ctx.lineTo(44, -4);
+      ctx.lineTo(38, 18);
+      ctx.lineTo(-44, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-34, -4);
+      ctx.lineTo(-34, -20);
+      ctx.lineTo(24, -20);
+      ctx.lineTo(24, -4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(30, -24, 12, 20, 2);
+      ctx.fill();
+      break;
+    case 'crane':
+      ctx.beginPath();
+      ctx.roundRect(-30, -8, 52, 22, 10);
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(20, 0);
+      ctx.lineTo(44, -4);
+      ctx.stroke();
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-44, -18);
+      ctx.lineTo(4, -18);
+      ctx.moveTo(-14, -26);
+      ctx.lineTo(28, -26);
+      ctx.moveTo(-6, -22);
+      ctx.lineTo(-6, -8);
+      ctx.moveTo(-4, 14);
+      ctx.lineTo(-4, 30);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(-14, 28, 20, 10, 2);
+      ctx.fill();
+      break;
   }
   ctx.restore();
 }

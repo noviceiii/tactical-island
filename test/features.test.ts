@@ -206,3 +206,22 @@ describe('AI logistics', () => {
     expect(built).toBe(true);
   }, 120_000);
 });
+
+describe('campaign', () => {
+  it('every mission starts a valid game', async () => {
+    const { MISSIONS, isUnlocked, nextMissionIndex } = await import('../src/engine/campaign.js');
+    for (const m of MISSIONS) {
+      const g = createGame({
+        map: getMap(m.mapId, m.opponents.length + 1, m.seed), seed: m.seed, fog: m.fog, turnLimit: m.turnLimit, rules: m.rules,
+        players: [
+          { name: 'Du', kind: 'human', startEnergy: m.playerEnergy },
+          ...m.opponents.map((o) => ({ name: o.name, kind: 'ai' as const, aiLevel: o.aiLevel, startEnergy: o.startEnergy })),
+        ],
+      });
+      expect(g.players).toHaveLength(m.opponents.length + 1);
+    }
+    expect(isUnlocked(0, new Set())).toBe(true);
+    expect(isUnlocked(1, new Set())).toBe(false);
+    expect(nextMissionIndex(new Set(['m1', 'm2']))).toBe(2);
+  });
+});

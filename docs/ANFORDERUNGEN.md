@@ -113,5 +113,30 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 | Server: Lobby, Validierung, gefilterte Sicht, KI-Automatik, Wiederverbinden, Aufräumen | `test/server.test.ts` |
 | Browser: Menü, Klick-Bewegung, KI-Zug, Hilfe, Online-Raum mit 2 Spielern, Reload | `scripts/e2e.mjs` |
 
-## 7 Ausserhalb des Umfangs (v0.1)
-Kampagne/Story, Transporteinheiten, Munition/Treibstoff, Musik, Accounts/Ranglisten, Persistenz über Serverneustarts.
+## 7 Erweiterungen v0.2
+| Element | Umsetzung |
+|---|---|
+| Munition | Jede Kampfeinheit hat begrenzte Munition (4–9 Schuss); ein Angriff kostet 1 Schuss. Ohne Munition kein Angriff und kein Gegenschlag. |
+| Treibstoff | Bewegung kostet Treibstoff gleich den Geländekosten; Reichweite ist durch den Restvorrat begrenzt. Flugzeuge verbrauchen zusätzlich 3–4 pro eigenem Zug und stürzen bei 0 ab. |
+| Nachschub | Eigene Städte, Fabriken, Werften und Flugplätze füllen zu Zugbeginn auf; der **Versorger** füllt alle angrenzenden eigenen Einheiten auf. Warnsymbol ab ≤ 30 % Vorrat. |
+| Transporter | **Fähre** (See, 2 Plätze, Infanterie/Rad/Kette), **Kranich** (Luft, 1 Platz, Infanterie/Rad). Einsteigen durch Bewegung auf den Transporter, Absetzen auf ein angrenzendes freies Feld. Geht der Transporter verloren, ist die Ladung verloren. Fremde Ladung bleibt im Nebel verborgen. |
+| Einstellungen | *Spielmodus*: Zug um Zug nacheinander oder alle gleichzeitig; *Unendliche Munition*, *Unendlicher Treibstoff*; 2–4 Spieler (je nach Karte). Bei unendlichem Vorrat entfällt Nachschub, Versorger werden von der KI nicht gebaut. |
+| Gleichzeitiger Modus | Alle Spieler planen parallel ihre Bewegungsphase, danach parallel die Angriffsphase; die Phase endet, wenn alle *fertig* sind. Aktionen werden in Eingangsreihenfolge ausgeführt. |
+| Kampagne | „Die Lichter von Solmara“: 6 Missionen mit eigener Story, Briefing, Tipp, Rundenlimit und Regeln; Fortschritt im Browser gespeichert. |
+| Musik | Zwei eigene Rock-Stücke („Brandung“ Menü, „Stahlflut“ Gefecht) mit Gitarren-Riffs und Lead-Hook, live per Web Audio synthetisiert; Effekte für Bewegung, Angriff, Treffer, Bau, Sieg. Lautstärke/stumm einstellbar. |
+| Neue Karte | „Getrennte Ufer“: zwei Inseln ohne Landverbindung, Transporter nötig. |
+
+**Annahmen v0.2**
+- Gleichzeitiger Modus ist ein „simultanes Planen mit sofortiger Ausführung“, nicht verdeckte Befehle mit gleichzeitiger Auflösung. Begründung: einfacher verständlich, im Netz konsistent, gleiche Engine.
+- Musik und Melodien sind vollständig selbst komponiert; es werden keine Samples oder fremden Melodien verwendet.
+- Treibstoffverbrauch von Bodeneinheiten ist bewusst grosszügig (40–70), damit Nachschub erst in längeren Partien relevant wird.
+
+| Bereich v0.2 | Nachweis |
+|---|---|
+| Munition, Treibstoff, Absturz, unendliche Vorräte, Nachschub, Transport, Ladungsverlust und -verbergen, gleichzeitiger Modus, KI-Fährverkehr, KI baut Versorger, Kampagne gültig | `test/features.test.ts` |
+| Musik: Notation gültig, Takte vollständig | `test/music.test.ts` |
+| Server: Regeln in Lobby, gleichzeitiger Modus online | `test/server.test.ts` |
+| Browser: Musik hörbar und ohne Übersteuerung, Kampagnen-Briefing, gleichzeitige Partie | `scripts/e2e.mjs` |
+
+## 8 Ausserhalb des Umfangs
+Accounts/Ranglisten, Persistenz über Serverneustarts, Karteneditor.
