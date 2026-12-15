@@ -2,7 +2,7 @@
 
 Rundenbasiertes Hex-Strategiespiel im Browser für 1 bis 4 Spieler. Jeder Platz wird wahlweise von einem Menschen oder vom Computer gespielt, lokal (Solo/Hotseat) oder online.
 
-Das Spielprinzip ist vom Genre klassischer Insel-Strategiespiele der frühen 1990er-Jahre inspiriert (getrennte Bewegungs- und Angriffsphase, Gelände, Veteranen, Eroberung). Namen, Einheiten, Karten und Grafik sind eigenständig; alle Grafiken werden zur Laufzeit prozedural gezeichnet.
+Das Spielprinzip ist vom Genre klassischer Insel-Strategiespiele der frühen 1990er-Jahre inspiriert (getrennte Bewegungs- und Angriffsphase, Gelände, Veteranen, Eroberung). Namen, Einheiten, Karten und Grafik sind eigenständig; alle Grafiken werden zur Laufzeit prozedural gezeichnet. Grafikstil «Plüsch-Kommando»: Filz-Hexfelder, Abzeichen-Einheiten mit Bärenohren, Geheimakte, Radar und Funk-Log. Schriften: Fredoka (OFL-1.1) und Special Elite (Apache-2.0), selbst gehostet.
 
 ![Spielszene](docs/screenshots/spiel.png)
 

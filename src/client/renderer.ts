@@ -5,7 +5,7 @@ import { hexToPixel, neighbours, pixelToHex, type Coord } from '../engine/hex.js
 import { inBounds, tileAt } from '../engine/maps.js';
 import { canAct, capturable, indexToCoord, lowOnSupplies, tileIndex, unitById } from '../engine/rules.js';
 import type { GameState, Unit } from '../engine/types.js';
-import { MINIMAP_COLORS, SPRITE_R, SpriteCache, factionColor, hexPath } from './sprites.js';
+import { FONT_DISPLAY, MINIMAP_COLORS, SPRITE_R, SpriteCache, factionColor, hexPath } from './sprites.js';
 
 const BASE_R = 34;
 const SQ3 = Math.sqrt(3);
@@ -219,9 +219,10 @@ export class Renderer {
     const ctx = this.ctx;
     const s = this.state;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const bg = ctx.createLinearGradient(0, 0, 0, this.viewH);
-    bg.addColorStop(0, '#0c2238');
-    bg.addColorStop(1, '#061220');
+    const bg = ctx.createRadialGradient(this.viewW * 0.45, this.viewH * 0.55, 0, this.viewW * 0.45, this.viewH * 0.55, Math.max(this.viewW, this.viewH) * 0.75);
+    bg.addColorStop(0, '#2e2452');
+    bg.addColorStop(0.62, '#14101f');
+    bg.addColorStop(1, '#0c0914');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, this.viewW, this.viewH);
     if (!s) return;
@@ -247,9 +248,11 @@ export class Renderer {
     }
     // Roads connect to neighbouring roads and buildings.
     ctx.lineCap = 'round';
-    for (const pass of [0, 1]) {
-      ctx.strokeStyle = pass === 0 ? '#8c7548' : '#d9c48e';
-      ctx.lineWidth = r * (pass === 0 ? 0.34 : 0.24);
+    // Sewn ribbon: dark edge, ribbon body, then a dashed stitch line along the middle.
+    for (const pass of [0, 1, 2]) {
+      ctx.strokeStyle = pass === 0 ? '#8a6436' : pass === 1 ? '#c99a5b' : '#f6e3bd';
+      ctx.lineWidth = pass === 2 ? Math.max(1, r * 0.04) : r * (pass === 0 ? 0.36 : 0.28);
+      ctx.setLineDash(pass === 2 ? [r * 0.1, r * 0.08] : []);
       ctx.beginPath();
       for (let y = y0; y <= y1; y++) {
         for (let x = x0; x <= x1; x++) {
@@ -273,15 +276,12 @@ export class Renderer {
       }
       ctx.stroke();
     }
-    // Grid and buildings.
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+    ctx.setLineDash([]);
+    // Buildings (the felt patches carry their own stitched seams, so no grid lines).
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const t = map.tiles[y * map.width + x]!;
         const { px, py } = hexToPixel({ x, y }, r);
-        hexPath(ctx, px, py, r);
-        ctx.stroke();
         if (t.building) {
           const sp = this.sprites.building(t.building.type, t.building.owner);
           ctx.drawImage(sp, px - (sp.width * scale) / 2, py - (sp.height * scale) / 2, sp.width * scale, sp.height * scale);
@@ -290,15 +290,19 @@ export class Renderer {
     }
     // Fog.
     if (this.vis && s.fog) {
-      ctx.fillStyle = 'rgba(4,10,20,0.5)';
+      // Night veil plus a diagonal pencil hatch: "not scouted yet".
+      ctx.beginPath();
       for (let y = y0; y <= y1; y++) {
         for (let x = x0; x <= x1; x++) {
           if (this.vis[y * map.width + x]) continue;
           const { px, py } = hexToPixel({ x, y }, r);
           hexPath(ctx, px, py, r + 0.5);
-          ctx.fill();
         }
       }
+      ctx.fillStyle = 'rgba(20,16,31,0.55)';
+      ctx.fill();
+      ctx.fillStyle = this.hatch();
+      ctx.fill();
     }
     // Overlays.
     const o = this.overlays;
@@ -313,10 +317,12 @@ export class Renderer {
         ctx.stroke();
       }
     };
-    fillSet(o.reach, 'rgba(34,195,181,0.22)', 'rgba(120,255,240,0.45)');
-    fillSet(o.production, 'rgba(242,184,75,0.2)', 'rgba(242,184,75,0.8)');
+    ctx.setLineDash([r * 0.16, r * 0.1]);
+    fillSet(o.reach, 'rgba(247,183,51,0.2)', 'rgba(247,183,51,0.9)');
+    fillSet(o.production, 'rgba(73,198,182,0.22)', 'rgba(73,198,182,0.95)');
+    ctx.setLineDash([]);
     if (o.path.length > 1) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.strokeStyle = '#ff6b3d';
       ctx.lineWidth = Math.max(2, r * 0.09);
       ctx.setLineDash([r * 0.18, r * 0.14]);
       ctx.beginPath();
@@ -328,7 +334,7 @@ export class Renderer {
       ctx.stroke();
       ctx.setLineDash([]);
       const end = hexToPixel(o.path[o.path.length - 1]!, r);
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = '#ff6b3d';
       ctx.beginPath();
       ctx.arc(end.px, end.py, r * 0.14, 0, Math.PI * 2);
       ctx.fill();
@@ -348,42 +354,38 @@ export class Renderer {
       const h = sp.height * unitScale;
       ctx.drawImage(sp, px - w / 2, py - h / 2 + bob, w, h);
       ctx.globalAlpha = 1;
-      // HP bar.
+      // Strength tag: a small cream label sewn onto the badge.
       if (u.hp < MAX_HP) {
-        const bw = r * 0.9;
-        const by = py + r * 0.55;
-        ctx.fillStyle = 'rgba(0,0,0,0.7)';
-        ctx.fillRect(px - bw / 2 - 1, by - 1, bw + 2, r * 0.14 + 2);
-        ctx.fillStyle = u.hp > 6 ? '#5fd68a' : u.hp > 3 ? '#f2b84b' : '#ef5d5d';
-        ctx.fillRect(px - bw / 2, by, (bw * u.hp) / MAX_HP, r * 0.14);
-      }
-      if (u.hp < MAX_HP || r > 30) {
-        ctx.font = `700 ${Math.round(r * 0.32)}px system-ui, sans-serif`;
+        const tx = px + r * 0.5;
+        const ty = py + r * 0.4;
+        const tw = r * 0.46;
+        const th = r * 0.34;
+        ctx.fillStyle = '#fff4dc';
+        ctx.strokeStyle = u.hp > 6 ? '#2b2433' : u.hp > 3 ? '#c98a10' : '#c8323c';
+        ctx.lineWidth = Math.max(1.5, r * 0.05);
+        ctx.beginPath();
+        ctx.roundRect(tx - tw / 2, ty - th / 2, tw, th, th * 0.35);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = `700 ${Math.round(r * 0.28)}px ${FONT_DISPLAY}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(0,0,0,0.8)';
-        const tx = px + r * 0.5;
-        const ty = py + r * 0.35;
-        if (u.hp < MAX_HP) {
-          ctx.strokeText(String(u.hp), tx, ty);
-          ctx.fillStyle = '#fff';
-          ctx.fillText(String(u.hp), tx, ty);
-        }
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.fillText(String(u.hp), tx, ty + 0.5);
       }
       // Cargo counter on transports.
       if (u.cargo && u.cargo.length > 0) {
         const bx = px + r * 0.5;
         const by = py - r * 0.5;
-        ctx.fillStyle = '#0b1524';
-        ctx.strokeStyle = '#7cf2e6';
+        ctx.fillStyle = '#14101f';
+        ctx.strokeStyle = '#49c6b6';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(bx, by, r * 0.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#7cf2e6';
-        ctx.font = `700 ${Math.round(r * 0.26)}px system-ui, sans-serif`;
+        ctx.fillStyle = '#49c6b6';
+        ctx.font = `700 ${Math.round(r * 0.26)}px ${FONT_DISPLAY}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(u.cargo.length), bx, by + 0.5);
@@ -392,21 +394,21 @@ export class Renderer {
       if (u.owner === this.viewer && lowOnSupplies(s, u)) {
         const wx = px - r * 0.5;
         const wy = py + r * 0.42;
-        ctx.fillStyle = '#f2b84b';
+        ctx.fillStyle = '#f7b733';
         ctx.beginPath();
         ctx.moveTo(wx, wy - r * 0.18);
         ctx.lineTo(wx + r * 0.17, wy + r * 0.12);
         ctx.lineTo(wx - r * 0.17, wy + r * 0.12);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#0b1524';
+        ctx.fillStyle = '#2b2433';
         ctx.fillRect(wx - r * 0.02, wy - r * 0.07, r * 0.04, r * 0.1);
       }
       const lvl = veteranLevel(u.xp);
       for (let k = 0; k < lvl; k++) {
         const cx = px - r * 0.52;
         const cy = py - r * 0.45 + k * r * 0.15;
-        ctx.strokeStyle = '#f2b84b';
+        ctx.strokeStyle = '#f7b733';
         ctx.lineWidth = Math.max(1.5, r * 0.07);
         ctx.beginPath();
         ctx.moveTo(cx - r * 0.12, cy);
@@ -439,14 +441,14 @@ export class Renderer {
       const wave = reducedMotion() ? 0 : Math.sin(now / 250 + f.owner) * r * 0.05;
       const x = px - r * 0.05;
       const top = py - r * (carrier ? 1.25 : 0.95);
-      ctx.strokeStyle = '#f4f7fb';
+      ctx.strokeStyle = '#f3e6c8';
       ctx.lineWidth = Math.max(2, r * 0.07);
       ctx.beginPath();
       ctx.moveTo(x, top);
       ctx.lineTo(x, top + r * 0.75);
       ctx.stroke();
       ctx.fillStyle = factionColor(f.owner);
-      ctx.strokeStyle = '#0b1420';
+      ctx.strokeStyle = '#2b2433';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(x, top);
@@ -460,29 +462,46 @@ export class Renderer {
 
     // Attack targets pulse.
     const pulse = reducedMotion() ? 0.5 : (Math.sin(now / 180) + 1) / 2;
+    // Attack targets: a rocket-orange dashed scope with crosshair ticks.
+    const spin = reducedMotion() ? 0 : now / 1400;
     for (const i of o.targets) {
       const { px, py } = hexToPixel(indexToCoord(map, i), r);
-      hexPath(ctx, px, py, r - 2);
-      ctx.strokeStyle = `rgba(255,${80 + pulse * 60},${80 + pulse * 40},${0.7 + pulse * 0.3})`;
-      ctx.lineWidth = Math.max(2.5, r * 0.1);
+      const rad = r * (0.62 + pulse * 0.06);
+      ctx.strokeStyle = '#ff6b3d';
+      ctx.lineWidth = Math.max(2, r * 0.08);
+      ctx.setLineDash([r * 0.22, r * 0.12]);
+      ctx.lineDashOffset = -spin * r;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+      ctx.beginPath();
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) / 2;
+        ctx.moveTo(px + Math.cos(a) * rad * 0.7, py + Math.sin(a) * rad * 0.7);
+        ctx.lineTo(px + Math.cos(a) * rad * 1.22, py + Math.sin(a) * rad * 1.22);
+      }
       ctx.stroke();
     }
     if (o.selected) {
       const { px, py } = hexToPixel(o.selected, r);
-      hexPath(ctx, px, py, r - 1);
-      ctx.strokeStyle = '#3fe3d4';
-      ctx.lineWidth = Math.max(2.5, r * 0.1);
-      ctx.shadowColor = '#3fe3d4';
-      ctx.shadowBlur = 12;
+      hexPath(ctx, px, py, r - 1.5);
+      ctx.strokeStyle = '#f7b733';
+      ctx.lineWidth = Math.max(3, r * 0.11);
+      ctx.shadowColor = 'rgba(247,183,51,0.8)';
+      ctx.shadowBlur = 14;
       ctx.stroke();
       ctx.shadowBlur = 0;
     }
     if (o.hover) {
       const { px, py } = hexToPixel(o.hover, r);
-      hexPath(ctx, px, py, r - 1);
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      hexPath(ctx, px, py, r - 1.5);
+      ctx.strokeStyle = 'rgba(243,230,200,0.9)';
       ctx.lineWidth = 2;
+      ctx.setLineDash([r * 0.12, r * 0.08]);
       ctx.stroke();
+      ctx.setLineDash([]);
     }
 
     // Effects.
@@ -493,10 +512,10 @@ export class Renderer {
       const { px, py } = hexToPixel(e.at, r);
       if (e.kind === 'text') {
         ctx.globalAlpha = 1 - t * t;
-        ctx.font = `800 ${Math.round(r * 0.5)}px system-ui, sans-serif`;
+        ctx.font = `700 ${Math.round(r * 0.5)}px ${FONT_DISPLAY}`;
         ctx.textAlign = 'center';
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#14101f';
         ctx.strokeText(e.text ?? '', px, py - r * 0.4 - t * r * 0.8);
         ctx.fillStyle = e.color ?? '#fff';
         ctx.fillText(e.text ?? '', px, py - r * 0.4 - t * r * 0.8);
@@ -528,56 +547,101 @@ export class Renderer {
 
   // --------------------------------------------------------------- minimap
 
+  /** Radar layout in CSS pixels: the map rectangle is centred inside the round scope. */
+  private radar = { size: 0, cell: 1, ox: 0, oy: 0 };
+
   drawMinimap(canvas: HTMLCanvasElement): void {
     const s = this.state;
     if (!s) return;
-    const ctx = canvas.getContext('2d')!;
-    const cell = Math.max(3, Math.floor(Math.min(200 / s.map.width, 150 / s.map.height)));
-    const w = Math.ceil(cell * (s.map.width + 0.5));
-    const h = cell * s.map.height;
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
+    const size = canvas.clientWidth || 180;
+    const k = 2; // fixed backing-store factor keeps blips crisp on any screen
+    if (canvas.width !== size * k) {
+      canvas.width = size * k;
+      canvas.height = size * k;
     }
-    ctx.clearRect(0, 0, w, h);
+    const ctx = canvas.getContext('2d')!;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    // Fit the map's diagonal into the scope so that every tile stays reachable.
+    const mw = s.map.width + 0.5;
+    const mh = s.map.height;
+    const cell = (size * 0.94) / Math.hypot(mw, mh);
+    const ox = (size - mw * cell) / 2;
+    const oy = (size - mh * cell) / 2;
+    this.radar = { size, cell, ox, oy };
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+    ctx.clip();
     s.map.tiles.forEach((t, i) => {
       const x = i % s.map.width;
       const y = Math.floor(i / s.map.width);
-      const ox = (y & 1) * cell * 0.5;
-      ctx.fillStyle = t.building ? factionColor(t.building.owner) : MINIMAP_COLORS[t.terrain];
-      ctx.fillRect(x * cell + ox, y * cell, cell, cell);
+      const sx = ox + x * cell + (y & 1) * cell * 0.5;
+      const sy = oy + y * cell;
+      ctx.fillStyle = t.building ? (t.building.owner === null ? '#7fd6c4' : factionColor(t.building.owner)) : MINIMAP_COLORS[t.terrain];
+      ctx.fillRect(sx, sy, cell + 0.4, cell + 0.4);
       if (s.fog && this.vis && !this.vis[i]) {
-        ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        ctx.fillRect(x * cell + ox, y * cell, cell, cell);
+        ctx.fillStyle = 'rgba(8,6,16,0.55)';
+        ctx.fillRect(sx, sy, cell + 0.4, cell + 0.4);
       }
     });
     for (const u of s.units) {
+      const sx = ox + u.x * cell + (u.y & 1) * cell * 0.5 + cell / 2;
+      const sy = oy + u.y * cell + cell / 2;
       ctx.fillStyle = factionColor(u.owner);
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1;
-      const ox = (u.y & 1) * cell * 0.5;
+      ctx.shadowColor = factionColor(u.owner);
+      ctx.shadowBlur = 6;
       ctx.beginPath();
-      ctx.arc(u.x * cell + ox + cell / 2, u.y * cell + cell / 2, Math.max(1.5, cell * 0.45), 0, Math.PI * 2);
+      ctx.arc(sx, sy, Math.max(2.2, cell * 0.55), 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
     }
-    // Camera rectangle.
+    ctx.shadowBlur = 0;
+    // Camera frame.
     const ws = this.worldSize();
-    const fx = w / ws.w;
-    const fy = h / ws.h;
-    ctx.strokeStyle = '#fff';
+    const fx = (mw * cell) / ws.w;
+    const fy = (mh * cell) / ws.h;
+    ctx.strokeStyle = '#f3e6c8';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(this.camera.x * fx, this.camera.y * fy, this.viewW * fx, this.viewH * fy);
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(ox + this.camera.x * fx, oy + this.camera.y * fy, this.viewW * fx, this.viewH * fy);
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
-  minimapToWorld(canvas: HTMLCanvasElement, mx: number, my: number): void {
+  /** Centres the camera on a point given in the radar's CSS pixels. */
+  minimapToWorld(_canvas: HTMLCanvasElement, mx: number, my: number): void {
+    const { cell, ox, oy } = this.radar;
+    if (!this.state) return;
     const ws = this.worldSize();
-    this.camera.x = (mx / canvas.width) * ws.w - this.viewW / 2;
-    this.camera.y = (my / canvas.height) * ws.h - this.viewH / 2;
+    const mw = this.state.map.width + 0.5;
+    const mh = this.state.map.height;
+    this.camera.x = ((mx - ox) / (mw * cell)) * ws.w - this.viewW / 2;
+    this.camera.y = ((my - oy) / (mh * cell)) * ws.h - this.viewH / 2;
     this.clampCamera();
     this.invalidate();
+  }
+
+  /** Diagonal pencil hatch used for unexplored tiles. */
+  private hatchPattern: CanvasPattern | null = null;
+  private hatch(): CanvasPattern {
+    if (!this.hatchPattern) {
+      const c = document.createElement('canvas');
+      c.width = 12;
+      c.height = 12;
+      const g = c.getContext('2d')!;
+      g.strokeStyle = 'rgba(185,194,238,0.22)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(-3, 15);
+      g.lineTo(15, -3);
+      g.moveTo(-3, 3);
+      g.lineTo(3, -3);
+      g.moveTo(9, 15);
+      g.lineTo(15, 9);
+      g.stroke();
+      this.hatchPattern = this.ctx.createPattern(c, 'repeat')!;
+    }
+    return this.hatchPattern;
   }
 
   tileIndexOf(c: Coord): number {

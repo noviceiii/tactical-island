@@ -1,7 +1,7 @@
 // In-game screen: input handling, HUD, side panel, log and modals.
 
 import {
-  BUILDINGS, MAX_HP, TERRAIN, UNITS, UNIT_TYPES, veteranLevel, type BuildingType, type UnitType,
+  BUILDINGS, MAX_HP, TERRAIN, UNITS, UNIT_TYPES, XP_LEVELS, veteranLevel, type BuildingType, type UnitType,
 } from '../engine/data.js';
 import { sameCoord, type Coord } from '../engine/hex.js';
 import { tileAt } from '../engine/maps.js';
@@ -12,7 +12,7 @@ import {
 import type { GameEvent, GameState, Unit } from '../engine/types.js';
 import { Renderer } from './renderer.js';
 import type { GameUpdate, Session } from './session.js';
-import { drawUnitIcon, factionColor } from './sprites.js';
+import { drawBearPortrait, drawUnitIcon, factionColor } from './sprites.js';
 import { audio } from './audio.js';
 import { t, tr, type MessageKey } from './i18n/index.js';
 import { el, toast } from './ui.js';
@@ -29,9 +29,13 @@ export class GameView {
   readonly root: HTMLDivElement;
   private readonly renderer: Renderer;
   private readonly side = el('div', { class: 'side', 'aria-live': 'polite' });
+  private readonly sideTab = el('div', { class: 'side-tab' });
   private readonly hudTop = el('div', { class: 'hud-top' });
-  private readonly logBox = el('div', { class: 'log', 'aria-label': t('game.log') });
+  private readonly logBox = el('div', { class: 'log-lines' }, el('div', { class: 'muted' }, t('log.waiting')));
   private readonly minimap = el('canvas', { class: 'minimap', 'aria-label': t('game.minimap') });
+  /** Round radar scope around the minimap canvas (sweep, rings and cross are pure CSS). */
+  private readonly radar = el('div', { class: 'radar' },
+    this.minimap, el('span', { class: 'rings' }), el('span', { class: 'cross' }), el('span', { class: 'sweep' }));
   private readonly banner = el('div', { class: 'turn-banner' });
   private readonly endBtn = el('button', { class: 'btn primary' });
   private readonly nextBtn = el('button', { class: 'btn', title: t('game.nextTitle') });
@@ -66,15 +70,17 @@ export class GameView {
       canvas,
       this.hudTop,
       el('div', { class: 'hud-menu' }, zoomOut, zoomIn, helpBtn, menuBtn),
-      this.side,
+      el('div', { class: 'side-wrap' }, this.sideTab, el('span', { class: 'clip', 'aria-hidden': 'true' }), this.side),
       el('div', { class: 'bottom-bar' }, this.nextBtn, this.endBtn),
-      this.minimap,
-      this.logBox,
+      this.radar,
+      el('div', { class: 'log', 'aria-label': t('game.log') }, el('h4', {}, t('log.title')), this.logBox),
       this.banner,
     );
 
     this.bindInput(canvas);
     session.onUpdate = (u) => this.update(u);
+    // Canvas text uses the web fonts: repaint once they have arrived.
+    void document.fonts?.ready.then(() => this.renderer.invalidate());
     session.onError = (m) => {
       audio.sfx('error');
       toast(tr(m), 'error');
@@ -148,6 +154,7 @@ export class GameView {
   private log(html: string): void {
     const line = el('div');
     line.innerHTML = html;
+    if (this.logBox.firstElementChild?.classList.contains('muted')) this.logBox.replaceChildren();
     this.logBox.prepend(line);
     while (this.logBox.childElementCount > 80) this.logBox.lastElementChild?.remove();
   }
@@ -267,8 +274,8 @@ export class GameView {
   }
 
   private showBanner(text: string, player: number): void {
-    this.banner.textContent = text;
-    this.banner.style.borderColor = factionColor(player);
+    this.banner.textContent = t('banner.radio', { text });
+    this.banner.style.setProperty('--who', factionColor(player));
     this.banner.classList.add('show');
     if (this.bannerTimer) clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => this.banner.classList.remove('show'), 1800);
@@ -505,7 +512,7 @@ export class GameView {
           if (this.modal) this.closeModal();
           else this.cancel();
           break;
-        case 'm': case 'M': this.minimap.classList.toggle('hidden'); break;
+        case 'm': case 'M': this.radar.classList.toggle('hidden'); break;
         case '?': case 'h': case 'H': this.showHelp(); break;
         case '+': case '=': this.zoom(1.2); break;
         case '-': case '_': this.zoom(1 / 1.2); break;
@@ -588,7 +595,9 @@ export class GameView {
       const tileCoord = this.hover ?? this.selectedTile ?? (unit ? { x: unit.x, y: unit.y } : null);
       if (tileCoord) parts.push(this.tilePanel(tileCoord));
       if (parts.length === 0) parts.push(this.hintPanel());
+      this.sideTab.textContent = focus ? t('dossier.tab', { id: dossierId(focus) }) : t('dossier.intel');
     }
+    if (this.productionAt) this.sideTab.textContent = t('dossier.intel');
     this.side.replaceChildren(...parts);
   }
 
@@ -618,23 +627,30 @@ export class GameView {
       .filter(([, val]) => val > 0)
       .map(([k, val]) => `${t(`armor.${k}` as MessageKey)} ${val}`)
       .join(' · ');
-    return el('div', {},
-      el('h3', {}, iconCanvas(u.type, u.owner, 28), unitName(u.type),
-        el('span', { class: 'muted', style: 'font-weight:400;font-size:.85rem' }, `· ${this.name(u.owner)}`)),
-      el('div', { class: 'hpbar', title: t('unit.hpShort', { n: `${u.hp}/${MAX_HP}` }) }, el('i', { style: `width:${(u.hp / MAX_HP) * 100}%` })),
+    const showAmmo = def.ammo > 0 && !v.rules.infiniteAmmo;
+    const showFuel = !v.rules.infiniteFuel;
+    const vet = veteranLevel(u.xp);
+    const nextXp: number = XP_LEVELS[vet] ?? Math.max(1, u.xp); // full gauge at the top rank
+    return el('div', { class: 'dossier' },
+      el('div', { class: 'd-head' },
+        el('figure', { class: 'polaroid' }, portraitCanvas(u.owner), el('figcaption', {}, `#${dossierId(u)}`)),
+        el('div', {},
+          el('h3', { class: 'd-name' }, unitName(u.type)),
+          el('div', { class: 'd-sub' }, this.name(u.owner)),
+          el('div', { class: 'd-sub' }, '★'.repeat(vet) || t('unit.xp', { stars: '–', n: u.xp })))),
+      el('span', { class: 'stamp', 'aria-hidden': 'true' }, t('dossier.stamp')),
+      el('div', { class: 'gauges' },
+        gauge(t('unit.strength'), u.hp, MAX_HP, '#49c6b6', `${u.hp}/${MAX_HP}`, t('unit.hp')),
+        showAmmo ? gauge(t('unit.ammo'), u.ammo, def.ammo, '#f7b733', `${u.ammo}/${def.ammo}`) : null,
+        showFuel ? gauge(t('unit.fuel'), u.fuel, def.fuel, lowOnSupplies(v, u) && u.fuel <= def.fuel * 0.3 ? '#ff6b3d' : '#7fb0ff', `${u.fuel}/${def.fuel}`,
+          def.fuelUpkeep ? t('unit.perTurn', { n: def.fuelUpkeep }) : undefined) : null,
+        gauge(t('unit.experience'), Math.min(u.xp, nextXp), nextXp, '#c98aff', `${u.xp}`, t('unit.xp', { stars: '★'.repeat(vet) || '–', n: u.xp }))),
       el('div', { class: 'kv' },
-        el('span', {}, t('unit.hp')), el('span', {}, `${u.hp} / ${MAX_HP}`),
-        el('span', {}, t('unit.veteran')), el('span', {}, t('unit.xp', { stars: '★'.repeat(veteranLevel(u.xp)) || '–', n: u.xp })),
         el('span', {}, t('unit.move')), el('span', {}, `${def.move} (${t(`move.${def.moveType}`)})`),
         el('span', {}, t('unit.vision')), el('span', {}, `${def.vision}`),
         el('span', {}, t('unit.range')), el('span', {}, def.minRange === def.maxRange ? `${def.maxRange}` : `${def.minRange}–${def.maxRange}`),
         el('span', {}, t('unit.attack')), el('span', {}, strong || '–'),
         status.length ? el('span', {}, t('unit.status')) : null, status.length ? el('span', {}, status.join(', ')) : null,
-        def.ammo > 0 && !v.rules.infiniteAmmo ? el('span', {}, t('unit.ammo')) : null,
-        def.ammo > 0 && !v.rules.infiniteAmmo ? el('span', { style: u.ammo <= def.ammo * 0.3 ? 'color:#f2b84b' : '' }, `${u.ammo} / ${def.ammo}`) : null,
-        !v.rules.infiniteFuel ? el('span', {}, t('unit.fuel')) : null,
-        !v.rules.infiniteFuel ? el('span', { style: lowOnSupplies(v, u) && u.fuel <= def.fuel * 0.3 ? 'color:#f2b84b' : '' },
-          `${u.fuel} / ${def.fuel}${def.fuelUpkeep ? ` ${t('unit.perTurn', { n: def.fuelUpkeep })}` : ''}`) : null,
         def.transport ? el('span', {}, t('unit.cargo')) : null,
         def.transport ? el('span', {}, `${u.cargo?.length ?? 0} / ${def.transport.capacity}`) : null,
       ),
@@ -849,6 +865,37 @@ const buildingName = (type: BuildingType): string => t(`building.${type}`);
 export const teamLetter = (team: number): string => String.fromCharCode(65 + team);
 export function mapName(id: string, fallback: string): string {
   return tr(`map.${id}`) === `map.${id}` ? fallback : tr(`map.${id}`);
+}
+
+/** File number shown on the dossier tab, e.g. "07-B" for unit 7 of player 2. */
+function dossierId(u: Unit): string {
+  return `${String(u.id % 100).padStart(2, '0')}-${String.fromCharCode(65 + u.owner)}`;
+}
+
+/** One labelled gauge row of the dossier. */
+function gauge(label: string, value: number, max: number, color: string, text: string, title?: string): HTMLElement {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  return el('div', { class: 'gauge-row', title: title ?? `${label}: ${text}` },
+    el('span', {}, label),
+    el('span', { class: 'gauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(value), 'aria-label': label },
+      el('i', { style: `width:${pct}%;background:${color}` })),
+    el('b', {}, text));
+}
+
+/** Polaroid photo of the unit's bear commander. */
+function portraitCanvas(owner: number): HTMLCanvasElement {
+  const w = 96;
+  const h = 84;
+  const c = document.createElement('canvas');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  c.width = w * dpr;
+  c.height = h * dpr;
+  c.style.width = `${w}px`;
+  c.style.height = `${h}px`;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+  drawBearPortrait(ctx, owner, w, h);
+  return c;
 }
 
 function iconCanvas(type: UnitType, owner: number, size: number): HTMLCanvasElement {
