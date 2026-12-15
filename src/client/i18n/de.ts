@@ -261,7 +261,6 @@ export const de = {
   'unit.carriesFlag': 'trägt eine Flagge',
   'unit.hp': 'Trefferpunkte',
   'unit.hpShort': '{n} TP',
-  'unit.veteran': 'Veteran',
   'unit.xp': '{stars} ({n} EP)',
   'unit.move': 'Bewegung',
   'unit.vision': 'Sicht',

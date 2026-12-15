@@ -259,7 +259,6 @@ export const ja: Messages = {
   'unit.carriesFlag': '旗を運搬中',
   'unit.hp': 'HP',
   'unit.hpShort': '{n} HP',
-  'unit.veteran': 'ベテラン',
   'unit.xp': '{stars}（経験値 {n}）',
   'unit.move': '移動力',
   'unit.vision': '視界',

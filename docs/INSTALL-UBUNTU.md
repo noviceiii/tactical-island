@@ -22,7 +22,7 @@ Bestehende Apache-Sites werden nicht verändert:
 ## Installation
 
 ```bash
-git clone -b feat/teddy-design https://github.com/noviceiii/tactical-island.git ~/tactical-island
+git clone https://github.com/noviceiii/tactical-island.git ~/tactical-island
 cd ~/tactical-island
 sudo ./scripts/install-ubuntu.sh
 ```
@@ -33,7 +33,7 @@ Danach im Browser: `http://<server-ip>:8088/`
 
 ```bash
 cd /var/www
-git clone -b feat/teddy-design https://github.com/noviceiii/tactical-island.git tactical-island
+git clone https://github.com/noviceiii/tactical-island.git tactical-island
 cd tactical-island
 sudo TI_DIR="$PWD" TI_HTTP_PORT=8090 TI_HTTPS_PORT=8443 ./scripts/install-ubuntu.sh
 ```

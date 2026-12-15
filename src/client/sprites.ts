@@ -15,9 +15,8 @@ export function factionColor(owner: number | null): string {
 /** Sprite radius in pixels; sprites are scaled when drawn. */
 export const SPRITE_R = 64;
 
-/** Canvas font stacks; the web fonts are self-hosted via @fontsource (see main.ts). */
+/** Canvas font stack; the web fonts are self-hosted via @fontsource (see main.ts). */
 export const FONT_DISPLAY = "'Fredoka', system-ui, 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK SC', sans-serif";
-export const FONT_TYPE = "'Special Elite', 'Courier New', 'PingFang SC', 'Hiragino Sans', monospace";
 const SQ3 = Math.sqrt(3);
 
 export function hexPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {

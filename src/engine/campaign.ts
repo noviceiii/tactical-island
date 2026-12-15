@@ -67,10 +67,6 @@ export const MISSIONS: Mission[] = [
   },
 ];
 
-export function missionById(id: string): Mission | undefined {
-  return MISSIONS.find((m) => m.id === id);
-}
-
 /** Index of the first mission that is not yet completed (all done: MISSIONS.length). */
 export function nextMissionIndex(completed: ReadonlySet<string>): number {
   const i = MISSIONS.findIndex((m) => !completed.has(m.id));

@@ -259,7 +259,6 @@ export const fr: Messages = {
   'unit.carriesFlag': 'porte un drapeau',
   'unit.hp': 'Points de vie',
   'unit.hpShort': '{n} PV',
-  'unit.veteran': 'Vétéran',
   'unit.xp': '{stars} ({n} XP)',
   'unit.move': 'Mouvement',
   'unit.vision': 'Vision',

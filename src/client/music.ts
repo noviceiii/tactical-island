@@ -304,7 +304,6 @@ export const TRACKS: Record<string, Track> = {
 
 /** Playlist order for the "next track" button. */
 export const TRACK_ORDER = ['menu', 'battle', 'copper', 'beacon', 'storm'] as const;
-export type TrackId = (typeof TRACK_ORDER)[number];
 
 /** Checks that every line of a track fills its section exactly; returns problems found. */
 export function validateTrack(track: Track): string[] {

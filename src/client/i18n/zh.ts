@@ -260,7 +260,6 @@ export const zh: Messages = {
   'unit.carriesFlag': '携带旗帜',
   'unit.hp': '生命值',
   'unit.hpShort': '{n} HP',
-  'unit.veteran': '老兵',
   'unit.xp': '{stars}（{n} 经验）',
   'unit.move': '移动力',
   'unit.vision': '视野',

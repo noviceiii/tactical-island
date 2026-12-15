@@ -260,7 +260,6 @@ export const gsw: Messages = {
   'unit.carriesFlag': 'treit e Fahne',
   'unit.hp': 'Träfferpünkt',
   'unit.hpShort': '{n} TP',
-  'unit.veteran': 'Veteran',
   'unit.xp': '{stars} ({n} EP)',
   'unit.move': 'Bewegig',
   'unit.vision': 'Sicht',

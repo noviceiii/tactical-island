@@ -189,8 +189,6 @@ export const DEFAULT_TURN_LIMIT = 60;
 /** Units at or below this share of ammo/fuel count as low on supplies. */
 export const LOW_SUPPLY = 0.3;
 
-export const FACTION_NAMES = ['Azur', 'Karmin', 'Smaragd', 'Ocker'] as const;
-
 export function veteranLevel(xp: number): number {
   let level = 0;
   for (const threshold of XP_LEVELS) if (xp >= threshold) level++;
