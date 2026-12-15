@@ -1,0 +1,105 @@
+# Tactical Island – Anforderungen
+
+Stand: 2026-12-15 · Status: umgesetzt in Version 0.1
+
+## 1 Ziel
+
+Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich am **Genre** und an den **Mechaniken** von *Battle Isle* (Blue Byte, 1991). Alle Namen, Einheiten, Karten, Grafiken und Texte sind eigenständig; es werden keine Inhalte des Originals übernommen.
+
+## 2 Recherche
+
+| Element im Vorbild | Quelle | Übernahme in Tactical Island |
+|---|---|---|
+| Sechseckraster, Vogelperspektive | [Wikipedia][wp] | Hexkarte (axiale Koordinaten), Top-down |
+| Getrennte Bewegungs- und Angriffsphase | [Wikipedia][wp], [A&S][as] | Jeder Zug hat zwei Phasen: *Bewegung* → *Angriff* |
+| Gelände beeinflusst Kampfkraft | [Wikipedia][wp] | Deckungsbonus und Bewegungskosten je Gelände |
+| Erfahrung steigert Kampfkraft | [Wikipedia][wp], [A&S][as] | 3 Veteranenstufen, je +10 % Angriff/Verteidigung |
+| Reparatur angeschlagener Einheiten | [Wikipedia][wp], [A&S][as] | Heilung in eigenen Gebäuden zu Rundenbeginn |
+| Land-, Luft-, Seeeinheiten (Erweiterung *Air-Land-Sea*) | [A&S][as] | 10 Einheiten in drei Domänen |
+| Mausbedienung (Teil 2/3) | [A&S][as] | Maus/Touch primär, Tastaturkürzel ergänzend |
+| Kritik: kleiner Kartenausschnitt, sperrige Steuerung | [A&S][as] | Vollbild-Canvas, Zoom, Pan, Minikarte, Hover-Infos |
+| Kritik: kein Solo-Modus im Menü | [A&S][as] | Solo gegen KI direkt im Hauptmenü |
+| Kritik an 3D-Wechsel (Andosia-Konflikt) | [A&S][as] | Klare 2D-Darstellung mit modernem Stil |
+
+**Annahmen** (nicht aus den Quellen belegt, eigene Spieldesign-Entscheide): Energie als Ressource aus Gebäuden, Fabriken produzieren Einheiten, Hauptquartier-Eroberung als Siegbedingung, Sichtweite/Nebel des Krieges.
+
+[wp]: https://de.wikipedia.org/wiki/Battle_Isle_(Computerspiel)
+[as]: https://www.abenteuer-strategiespiele.de/evergreens/battle-isle-strategiespiel-evergreen/
+
+## 3 Funktionale Anforderungen
+
+### 3.1 Spielablauf
+| ID | Anforderung |
+|---|---|
+| F-01 | 2–4 Fraktionen pro Partie; jeder Slot ist *Mensch* oder *KI* (mind. 1 Partie mit 1 Mensch + KI). |
+| F-02 | Reihum-Züge. Jeder Zug: Phase **Bewegung** (Einheiten ziehen, Fabriken produzieren, Eroberung) → Phase **Angriff** (jede Einheit greift max. einmal an). |
+| F-03 | Fernkampfeinheiten (Artillerie) dürfen nur angreifen, wenn sie in diesem Zug nicht bewegt wurden. |
+| F-04 | Rundenbeginn: Energie-Einkommen je Gebäude; Reparatur (+2 TP) eigener Einheiten auf eigenen Gebäuden gegen Energie. |
+| F-05 | Infanterie erobert neutrale/gegnerische Gebäude durch Beenden der Bewegung darauf (Eroberung beim nächsten eigenen Zugbeginn abgeschlossen, falls noch dort; Annahme: 1 Runde Besetzung). |
+| F-06 | Sieg: letzte verbleibende Fraktion. Fraktion scheidet aus, wenn ihr Hauptquartier erobert wird oder sie weder Einheiten noch Fabriken besitzt. |
+| F-07 | Nebel des Krieges: Gegnerische Einheiten nur in Sichtweite eigener Einheiten/Gebäude sichtbar. Der Server sendet jedem Spieler nur seine Sicht. |
+| F-08 | Rundenlimit optional (Standard 60); danach gewinnt die Fraktion mit dem höchsten Punktestand. |
+| F-09 | Aufgeben jederzeit möglich. |
+
+### 3.2 Kampf
+| ID | Anforderung |
+|---|---|
+| F-10 | Schaden = Basiswert(Angreifer→Zielklasse) × TP-Anteil × Veteranenbonus × (1 − Deckung) ± 10 % (seeded RNG, reproduzierbar). |
+| F-11 | Gegenschlag, wenn das Ziel überlebt, angrenzt und den Angreifer bekämpfen kann (Fernkampf: kein Gegenschlag). |
+| F-12 | Schadensprognose vor dem Angriff (min/max) im UI. |
+| F-13 | Erfahrung: +1 pro Angriff mit Schaden, +2 pro Abschuss; Stufen bei 3/6/10 Punkten. |
+
+### 3.3 Inhalte
+- **10 Einheiten**: Ranger, Pionier-Späher (Buggy), Lynx (leichter Panzer), Bastion (schwerer Panzer), Mörser (Artillerie), Flakwerfer, Libelle (Kampfhelikopter), Falke (Abfangjäger), Kutter (Patrouillenboot), Fregatte.
+- **Gelände**: Ebene, Strasse, Wald, Hügel, Gebirge, Sumpf, Strand, Flachwasser, Tiefsee, Riff.
+- **Gebäude**: Hauptquartier, Fabrik (Land), Werft (See), Flugfeld (Luft), Depot (Energie + Reparatur).
+- **Karten**: 2 handgebaute Karten (2 und 4 Spieler) und ein Zufallsgenerator mit spiegelsymmetrischen Inseln (2–4 Spieler, Seed).
+
+### 3.4 Mehrspieler
+| ID | Anforderung |
+|---|---|
+| F-20 | Lobby: Raum erstellen (6-stelliger Code), Slots konfigurieren (Mensch/KI-Stufe/offen), per Code beitreten. |
+| F-21 | Server ist autoritativ: jede Aktion wird mit der Engine validiert; ungültige Aktionen werden abgelehnt. |
+| F-22 | Wiederverbinden nach Verbindungsabbruch über Sitzungs-Token (localStorage). |
+| F-23 | KI-Slots werden serverseitig ausgeführt. |
+| F-24 | Offline-Modus im Browser (Solo gegen KI, Hotseat) ohne Server. |
+
+### 3.5 KI
+| ID | Anforderung |
+|---|---|
+| F-30 | Heuristische KI mit Stufen *Leicht/Normal/Schwer* (Zufallsanteil, Suchtiefe der Zielbewertung). |
+| F-31 | Bewertet Angriffe (erwarteter Schaden minus Gegenschlag, Abschusswert), Eroberungen, Bedrohung, Produktion nach Budget und Gegnermix. |
+| F-32 | KI nutzt nur die Sicht ihrer Fraktion (kein Schummeln durch Nebel). |
+| F-33 | KI-Zug < 1 s auf Karten bis 40×30. |
+
+### 3.6 Bedienung (Usability)
+- Linksklick wählen/bewegen/angreifen, Rechtsklick/Esc abbrechen; Drag/WASD/Pfeile zum Schwenken; Mausrad/Pinch zum Zoomen.
+- Bewegungsreichweite, Pfadvorschau, Angriffsziele und Schadensprognose sichtbar.
+- Tastenkürzel: `Leertaste` Phase beenden, `N` nächste bereite Einheit, `M` Minikarte, `?` Hilfe.
+- Infopanel zu Feld/Einheit, Ereignisprotokoll, Rundenanzeige, Energie.
+- Minikarte, Animationen (Bewegung, Treffer, Schadenszahlen), Respekt vor `prefers-reduced-motion`.
+- Farbpalette mit zusätzlichen Formen/Mustern pro Fraktion (farbfehlsichtig-tauglich).
+- Responsives Layout (Desktop, Tablet).
+
+## 4 Nicht-funktionale Anforderungen
+| ID | Anforderung |
+|---|---|
+| N-01 | TypeScript (strict), reine deterministische Engine ohne DOM/Node-Abhängigkeit, von Client und Server genutzt. |
+| N-02 | Automatisierte Tests (Vitest) für Engine, KI, Server-Protokoll; CI auf GitHub Actions (Typecheck, Tests, Build). |
+| N-03 | Grafik prozedural (Canvas 2D), keine fremden Assets → keine Lizenzfragen. |
+| N-04 | Ein Node-Prozess liefert Client und WebSocket aus; Docker-Image. |
+| N-05 | Eingaben serverseitig validiert (Nachrichtengrösse, Typen, Rate-Limit). |
+| N-06 | 60 fps beim Schwenken auf Mittelklasse-Hardware. |
+
+## 5 Bekannte KI-Entwicklungsfehler und Gegenmassnahmen
+| Risiko | Massnahme |
+|---|---|
+| Unvollständiger Code / Platzhalter | Kein `TODO` im Hauptpfad; Build + Tests in CI |
+| Erfundene APIs/Versionen | Versionen per `npm view` geprüft, Lockfile eingecheckt |
+| Ungetestete Annahmen | Annahmen hier deklariert; Engine-Regeln mit Unit-Tests belegt |
+| Nicht-Determinismus | Seeded RNG im Spielzustand, Replays reproduzierbar |
+| Client-Vertrauen | Server validiert alles, sendet gefilterte Sicht |
+| Urheberrecht | Eigene Namen, prozedurale Grafik, eigene Karten |
+
+## 6 Ausserhalb des Umfangs (v0.1)
+Kampagne/Story, Transporteinheiten, Munition/Treibstoff, Musik, Accounts/Ranglisten, Persistenz über Serverneustarts.
