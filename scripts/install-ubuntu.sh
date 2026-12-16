@@ -4,7 +4,9 @@
 #   - build in $TI_DIR (in place if the checkout already is $TI_DIR, else copied there)
 #   - systemd service for the Node/WebSocket server (bound to 127.0.0.1)
 #   - Apache vhost: serves the static client, proxies /ws (WebSocket), /api and /healthz
-# Existing Apache sites are never modified; the script only adds its own site file.
+#   - or, with TI_BASE_PATH, an include file for an existing vhost (sub path such as
+#     https://example.org/games/tactical-island/, no own vhost and no extra ports)
+# Existing Apache sites are never modified; the script only adds its own files.
 #
 # Usage (from a checkout of the repository):
 #   sudo ./scripts/install-ubuntu.sh               # install or update
@@ -24,6 +26,10 @@
 #   TI_NODE_MAJOR   Node major version to install  (default 26, current LTS)
 #   TI_DEPLOY_HOOK  1 = enable deploy.php GitHub webhook (needs PHP in Apache)
 #   TI_DEPLOY_BRANCH branch the webhook deploys     (default: current branch of the checkout)
+#   TI_BASE_PATH    sub path under an existing vhost, e.g. /games/tactical-island
+#                   (writes /etc/apache2/tactical-island/include.conf; the existing
+#                   vhost needs one line: IncludeOptional <that file>). TI_HTTP_PORT,
+#                   TI_HTTPS_PORT and the TLS settings are not used then.
 #   TI_SKIP_APT     1 = skip apt (used by automatic deployments)
 #   TI_TURNSTILE_SITEKEY / TI_TURNSTILE_SECRET
 #                   Cloudflare Turnstile keys: enable the human check before the game.
@@ -48,6 +54,8 @@ TI_SKIP_APT="${TI_SKIP_APT:-0}"
 TI_TURNSTILE_SITEKEY="${TI_TURNSTILE_SITEKEY:-}"
 TI_TURNSTILE_SECRET="${TI_TURNSTILE_SECRET:-}"
 TI_TURNSTILE="${TI_TURNSTILE:-}"
+TI_BASE_PATH="${TI_BASE_PATH:-}"
+TI_BASE_PATH="${TI_BASE_PATH%/}"
 
 SERVICE=tactical-island
 SITE_NAME="zz-${SERVICE}"
@@ -58,6 +66,8 @@ APP_DIR="$TI_DIR"
 CACHE_DIR="/var/cache/$SERVICE"
 DEPLOY_ETC="/etc/$SERVICE"
 DEPLOY_STATE="/var/lib/$SERVICE"
+INCLUDE_DIR="/etc/apache2/$SERVICE"
+INCLUDE_FILE="$INCLUDE_DIR/include.conf"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # In-place mode: the repository was cloned directly into TI_DIR.
 IN_PLACE=false
@@ -92,6 +102,11 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "/etc/systemd/system/${SERVICE}-deploy.path" "/etc/systemd/system/${SERVICE}-deploy.service"
   systemctl daemon-reload
   rm -rf "$DEPLOY_ETC" "$DEPLOY_STATE"
+  if [[ -f "$INCLUDE_FILE" ]]; then
+    rm -rf "$INCLUDE_DIR"
+    apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2
+    log "Include-Datei entfernt. Die Zeile «IncludeOptional $INCLUDE_FILE» im VirtualHost kann bleiben oder gelöscht werden."
+  fi
   id "$TI_USER" >/dev/null 2>&1 && userdel "$TI_USER" || true
   log "Fertig. Node.js und Apache bleiben installiert."
   exit 0
@@ -101,6 +116,8 @@ fi
   || die "Skript muss aus dem Repository heraus laufen (scripts/install-ubuntu.sh)."
 [[ "$TI_NODE_PORT" =~ ^[0-9]+$ && "$TI_HTTP_PORT" =~ ^[0-9]+$ && "$TI_HTTPS_PORT" =~ ^[0-9]*$ ]] \
   || die "Ports müssen Zahlen sein."
+[[ -z "$TI_BASE_PATH" || "$TI_BASE_PATH" =~ ^(/[A-Za-z0-9._-]+)+$ ]] \
+  || die "TI_BASE_PATH muss wie /games/tactical-island aussehen (ohne Leerzeichen, ohne Slash am Ende)."
 
 # ---------------------------------------------------------------- packages
 if [[ "$TI_SKIP_APT" != 1 ]]; then
@@ -264,7 +281,7 @@ EOF
     echo 'runuser -u "$OWNER" -- git -C "$SRC" fetch --quiet origin "$BRANCH"'
     echo 'runuser -u "$OWNER" -- git -C "$SRC" merge --ff-only --quiet FETCH_HEAD'
     printf 'exec env TI_SKIP_APT=1 TI_DEPLOY_HOOK=1'
-    for v in TI_DIR TI_USER TI_NODE_PORT TI_HTTP_PORT TI_HTTPS_PORT TI_SSL_CERT TI_SSL_KEY TI_SSL_CHAIN TI_SERVER_NAME TI_DEPLOY_BRANCH; do
+    for v in TI_DIR TI_USER TI_NODE_PORT TI_HTTP_PORT TI_HTTPS_PORT TI_SSL_CERT TI_SSL_KEY TI_SSL_CHAIN TI_SERVER_NAME TI_DEPLOY_BRANCH TI_BASE_PATH; do
       printf ' %s=%q' "$v" "${!v}"
     done
     echo ' "$SRC/scripts/install-ubuntu.sh"'
@@ -295,11 +312,116 @@ EOF
   systemctl enable --now "${SERVICE}-deploy.path" >/dev/null 2>&1
 
   DEPLOY_LINES="# GitHub webhook (deploy.php); it only writes a trigger file
-    Alias /deploy.php $APP_DIR/deploy.php
-    <Location \"/deploy.php\">
+    Alias $TI_BASE_PATH/deploy.php $APP_DIR/deploy.php
+    <Location \"$TI_BASE_PATH/deploy.php\">
         Require all granted
         SetEnv TI_DEPLOY_CONFIG $DEPLOY_ETC/deploy.ini
     </Location>"
+fi
+
+# ---------------------------------------------------------------- apache: sub path
+# The game lives under a path of an existing vhost. We only write our own include
+# file; the vhost gets one IncludeOptional line (by the administrator). Alias maps the
+# whole path to the built client, so nothing else of the checkout (source, .git,
+# scripts) is reachable through it, even if the checkout lies inside the DocumentRoot.
+if [[ -n "$TI_BASE_PATH" ]]; then
+  log "Apache-Module aktivieren (proxy proxy_http proxy_wstunnel headers alias)"
+  a2enmod -q proxy proxy_http proxy_wstunnel headers alias >/dev/null
+  # Switching from the own-port mode: drop our former site (and its Listen ports).
+  if [[ -f "$SITE_FILE" ]]; then
+    log "Bisherige eigene Apache-Site $SITE_FILE entfernen (Unterpfad-Modus)"
+    a2dissite -q "$SITE_NAME" >/dev/null 2>&1 || true
+    rm -f "$SITE_FILE"
+  fi
+  install -d -m 755 "$INCLUDE_DIR"
+  INCLUDE_BACKUP=""
+  if [[ -f "$INCLUDE_FILE" ]]; then
+    INCLUDE_BACKUP="$(mktemp)"
+    cp "$INCLUDE_FILE" "$INCLUDE_BACKUP"
+  fi
+  B="$TI_BASE_PATH"
+  log "Apache-Include $INCLUDE_FILE schreiben ($B/)"
+  cat >"$INCLUDE_FILE" <<INCLUDE_EOF
+# Tactical Island under $B/, generated by scripts/install-ubuntu.sh.
+# Include it inside the VirtualHost that serves the site:
+#   IncludeOptional $INCLUDE_FILE
+
+# Node server: WebSocket game endpoint, API (human check) and health check
+ProxyPass        $B/ws      ws://127.0.0.1:$TI_NODE_PORT/ws
+ProxyPass        $B/api     http://127.0.0.1:$TI_NODE_PORT/api
+ProxyPassReverse $B/api     http://127.0.0.1:$TI_NODE_PORT/api
+ProxyPass        $B/healthz http://127.0.0.1:$TI_NODE_PORT/healthz
+ProxyPassReverse $B/healthz http://127.0.0.1:$TI_NODE_PORT/healthz
+<Location "$B/api">
+    RequestHeader set X-Forwarded-Proto "https" "expr=%{HTTPS} == 'on'"
+</Location>
+
+$DEPLOY_LINES
+
+# Static client; everything else below $B/ maps to the build output only
+RedirectMatch 301 ^$B\$ $B/
+Alias $B/ $APP_DIR/dist/client/
+<Directory $APP_DIR/dist/client>
+    Options -Indexes +FollowSymLinks
+    AllowOverride None
+    Require all granted
+    DirectoryIndex index.html
+    Header always set X-Content-Type-Options "nosniff"
+    <Files "index.html">
+        Header set Cache-Control "no-cache"
+    </Files>
+</Directory>
+<Directory $APP_DIR/dist/client/assets>
+    Header set Cache-Control "public, max-age=31536000, immutable"
+</Directory>
+INCLUDE_EOF
+  chmod 644 "$INCLUDE_FILE"
+
+  INCLUDED_BY="$(grep -RlsF "$INCLUDE_FILE" /etc/apache2/sites-enabled/ /etc/apache2/conf-enabled/ 2>/dev/null | head -n1 || true)"
+  if [[ -n "$INCLUDED_BY" ]]; then
+    if ! apache2ctl configtest 2>/tmp/ti-configtest.log; then
+      cat /tmp/ti-configtest.log >&2
+      if [[ -n "$INCLUDE_BACKUP" ]]; then cp "$INCLUDE_BACKUP" "$INCLUDE_FILE"; else rm -f "$INCLUDE_FILE"; fi
+      die "Apache-Konfiguration ungültig, Include-Datei zurückgenommen. Bestehende Sites sind unverändert."
+    fi
+    systemctl reload apache2 || die "Apache-Reload fehlgeschlagen. Log: journalctl -u apache2 -n 50"
+    log "Eingebunden in $INCLUDED_BY, Apache neu geladen"
+  fi
+  if [[ -n "$INCLUDE_BACKUP" ]]; then rm -f "$INCLUDE_BACKUP"; fi
+
+  # Direct check of the Node server; through Apache only once the vhost includes the file.
+  sleep 1
+  curl -fsS "http://127.0.0.1:$TI_NODE_PORT/healthz" >/dev/null || die "Node-Server antwortet nicht. Log: journalctl -u $SERVICE -n 50"
+  PUBLIC="https://${TI_SERVER_NAME:-<domain>}$B/"
+  if [[ -n "$INCLUDED_BY" && -n "$TI_SERVER_NAME" ]]; then
+    RESOLVE=(--resolve "$TI_SERVER_NAME:443:127.0.0.1")
+    curl -kfsS "${RESOLVE[@]}" "https://$TI_SERVER_NAME$B/healthz" >/dev/null \
+      || die "Apache leitet $B/healthz nicht weiter. Steht IncludeOptional im VirtualHost für $TI_SERVER_NAME:443?"
+    curl -kfsS "${RESOLVE[@]}" "https://$TI_SERVER_NAME$B/" | grep -qi '<html' \
+      || die "Apache liefert den Client unter $B/ nicht aus (RewriteRules oder .htaccess im DocumentRoot?)."
+    if [[ "$TI_DEPLOY_HOOK" == 1 ]]; then
+      code="$(curl -ks -o /dev/null -w '%{http_code}' "${RESOLVE[@]}" -X POST -d '{}' "https://$TI_SERVER_NAME$B/deploy.php")"
+      [[ "$code" == 403 ]] || die "deploy.php antwortet mit HTTP $code statt 403 (wird PHP ausgeführt?)."
+    fi
+    log "Tactical Island läuft: $PUBLIC"
+  elif [[ -z "$INCLUDED_BY" ]]; then
+    log "Fast fertig: Diese eine Zeile in den VirtualHost (Port 443) der Website eintragen:"
+    echo
+    echo "        IncludeOptional $INCLUDE_FILE"
+    echo
+    echo "    Danach: sudo apache2ctl configtest && sudo systemctl reload apache2"
+    echo "    Dann läuft das Spiel unter $PUBLIC"
+  else
+    log "Tactical Island läuft: $PUBLIC (TI_SERVER_NAME setzen, um die Prüfung über Apache zu aktivieren)"
+  fi
+  echo "    Status:  systemctl status $SERVICE"
+  echo "    Log:     journalctl -u $SERVICE -f"
+  if [[ "$TI_DEPLOY_HOOK" == 1 ]]; then
+    echo "    GitHub-Webhook: Payload URL ${PUBLIC}deploy.php, Content type application/json, Event push"
+    echo "                    Secret: sudo grep secret $DEPLOY_ETC/deploy.ini"
+    echo "    Deploy-Log:     journalctl -u ${SERVICE}-deploy -f"
+  fi
+  exit 0
 fi
 
 # ---------------------------------------------------------------- apache

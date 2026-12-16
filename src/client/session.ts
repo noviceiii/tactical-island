@@ -180,8 +180,12 @@ export class OnlineSession implements Session {
   }
 
   private url(): string {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${location.host}/ws`;
+    // Relative to the page, so the game also works under a sub path (e.g. /demos/tactical-island/).
+    const url = new URL('ws', document.baseURI);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.search = '';
+    url.hash = '';
+    return url.href;
   }
 
   private connect(): void {
