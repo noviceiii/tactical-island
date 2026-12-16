@@ -110,6 +110,12 @@ label { color: var(--ink-soft); font-size: 0.88rem; font-weight: 500; }
 .chat { display: flex; flex-direction: column; gap: 0.4rem; }
 .chat-log { height: 140px; overflow: auto; background: #0f0b18; color: var(--radio); border: 2px solid var(--violet-line); border-radius: 12px; padding: 0.5rem; font-size: 0.88rem; font-family: var(--font-type); }
 
+/* Human check splash. */
+.splash-card { position: relative; max-width: 520px; margin: 6vh auto 0; text-align: center; }
+.turnstile-box { min-height: 72px; display: flex; justify-content: center; margin: 0.6rem 0; }
+.human-status { min-height: 1.4em; margin: 0.4rem 0 0; font-family: var(--font-type); color: var(--ink-soft); }
+.human-status.error { color: var(--stamp); }
+
 /* ---------- Game ---------- */
 .game { position: relative; height: 100%; overflow: hidden; }
 .game canvas.board { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }

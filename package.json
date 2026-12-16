@@ -1,6 +1,6 @@
 {
   "name": "tactical-island",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Turn-based hex strategy game for the browser, 1-4 players online, human or AI per slot.",
   "type": "module",

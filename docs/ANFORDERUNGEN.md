@@ -173,5 +173,14 @@ Rundenbasiertes Hex-Strategiespiel im Browser. Das Spielprinzip orientiert sich 
 | E-04 | Lehrgang: geführte Partie, erklärt Akte, Bewegen, alle Einheiten, alle Gebäude, Bauen, Angreifen, Zugende; praktische Schritte gehen beim Ausführen weiter; 7 Sprachen | `test/tutorial.test.ts`, e2e |
 | E-05 | Aufgeben per 🏳-Knopf oder Taste G, immer mit Rückfrage | e2e |
 
+### 7.z Captcha und Cheat (v0.5)
+| ID | Anforderung | Nachweis |
+|---|---|---|
+| H-01 | Optionaler Startbildschirm mit Cloudflare Turnstile vor dem Menü, Texte in 7 Sprachen | e2e |
+| H-02 | Token wird serverseitig bei Cloudflare geprüft (siteverify), danach signiertes HttpOnly-Cookie, 12 h | `test/human.test.ts`, e2e |
+| H-03 | WebSocket-Zugang zum Online-Spiel nur mit gültigem Cookie | e2e |
+| H-04 | Keys nur über Konfiguration, nie im Repo; ohne Keys kein Captcha | `test/human.test.ts` |
+| C-01 | Cheat: Spielername «ironmike» (Gross-/Kleinschreibung egal) macht die eigenen Einheiten unzerstörbar; Munition, Treibstoff und Energie nehmen nicht ab. Serverseitig in der Engine, gilt nur für diesen Spieler | `test/cheat.test.ts` |
+
 ## 8 Ausserhalb des Umfangs
 Accounts/Ranglisten, Persistenz über Serverneustarts, Karteneditor.

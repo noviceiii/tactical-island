@@ -3,7 +3,7 @@
 #   - Node.js LTS (NodeSource) if no Node >= 20 is present
 #   - build in $TI_DIR (in place if the checkout already is $TI_DIR, else copied there)
 #   - systemd service for the Node/WebSocket server (bound to 127.0.0.1)
-#   - Apache vhost: serves the static client, proxies /ws (WebSocket) and /healthz
+#   - Apache vhost: serves the static client, proxies /ws (WebSocket), /api and /healthz
 # Existing Apache sites are never modified; the script only adds its own site file.
 #
 # Usage (from a checkout of the repository):
@@ -25,6 +25,10 @@
 #   TI_DEPLOY_HOOK  1 = enable deploy.php GitHub webhook (needs PHP in Apache)
 #   TI_DEPLOY_BRANCH branch the webhook deploys     (default: current branch of the checkout)
 #   TI_SKIP_APT     1 = skip apt (used by automatic deployments)
+#   TI_TURNSTILE_SITEKEY / TI_TURNSTILE_SECRET
+#                   Cloudflare Turnstile keys: enable the human check before the game.
+#                   Stored in /etc/tactical-island/turnstile.env (not in the repo) and
+#                   kept on later runs; TI_TURNSTILE=off removes them again.
 
 set -euo pipefail
 
@@ -41,6 +45,9 @@ TI_NODE_MAJOR="${TI_NODE_MAJOR:-26}"
 TI_DEPLOY_HOOK="${TI_DEPLOY_HOOK:-0}"
 TI_DEPLOY_BRANCH="${TI_DEPLOY_BRANCH:-}"
 TI_SKIP_APT="${TI_SKIP_APT:-0}"
+TI_TURNSTILE_SITEKEY="${TI_TURNSTILE_SITEKEY:-}"
+TI_TURNSTILE_SECRET="${TI_TURNSTILE_SECRET:-}"
+TI_TURNSTILE="${TI_TURNSTILE:-}"
 
 SERVICE=tactical-island
 SITE_NAME="zz-${SERVICE}"
@@ -154,6 +161,25 @@ runuser -u "$BUILD_USER" -- env HOME="$CACHE_DIR" npm_config_cache="$CACHE_DIR/n
   || die "Build unvollständig."
 chmod -R a+rX "$APP_DIR/dist" "$APP_DIR/node_modules"
 
+# ---------------------------------------------------------------- human check
+TURNSTILE_ENV="$DEPLOY_ETC/turnstile.env"
+if [[ "$TI_TURNSTILE" == off ]]; then
+  rm -f "$TURNSTILE_ENV"
+  log "Captcha (Cloudflare Turnstile) ausgeschaltet"
+elif [[ -n "$TI_TURNSTILE_SITEKEY" || -n "$TI_TURNSTILE_SECRET" ]]; then
+  [[ -n "$TI_TURNSTILE_SITEKEY" && -n "$TI_TURNSTILE_SECRET" ]] \
+    || die "Für das Captcha braucht es TI_TURNSTILE_SITEKEY und TI_TURNSTILE_SECRET."
+  [[ "$TI_TURNSTILE_SITEKEY$TI_TURNSTILE_SECRET" =~ ^[A-Za-z0-9_-]+$ ]] \
+    || die "Turnstile-Keys enthalten ungültige Zeichen."
+  install -d -m 755 "$DEPLOY_ETC"
+  install -m 640 -o root -g "$TI_USER" /dev/null "$TURNSTILE_ENV"
+  printf 'TURNSTILE_SITEKEY=%s\nTURNSTILE_SECRET=%s\n' "$TI_TURNSTILE_SITEKEY" "$TI_TURNSTILE_SECRET" >"$TURNSTILE_ENV"
+  log "Captcha (Cloudflare Turnstile) eingerichtet"
+elif [[ -f "$TURNSTILE_ENV" ]]; then
+  chgrp "$TI_USER" "$TURNSTILE_ENV"
+  log "Captcha (Cloudflare Turnstile) bleibt eingeschaltet"
+fi
+
 # ---------------------------------------------------------------- systemd
 log "systemd-Service $SERVICE einrichten"
 cat >"$UNIT_FILE" <<EOF
@@ -170,6 +196,8 @@ Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=$TI_NODE_PORT
 Environment=STATIC_DIR=$APP_DIR/dist/client
+# Optional Cloudflare Turnstile keys (human check), see TI_TURNSTILE_SITEKEY
+EnvironmentFile=-$DEPLOY_ETC/turnstile.env
 ExecStart=$NODE_BIN dist/server/server/main.js
 Restart=on-failure
 RestartSec=3
@@ -328,7 +356,8 @@ if [[ -n "$TI_HTTPS_PORT" ]]; then
   [[ -r "$TI_SSL_KEY" ]] || die "Schlüssel ${TI_SSL_KEY:-(TI_SSL_KEY fehlt)} nicht lesbar."
   SSL_LINES="SSLEngine on
     SSLCertificateFile $TI_SSL_CERT
-    SSLCertificateKeyFile $TI_SSL_KEY"
+    SSLCertificateKeyFile $TI_SSL_KEY
+    RequestHeader set X-Forwarded-Proto \"https\""
   if [[ -n "$TI_SSL_CHAIN" ]]; then
     [[ -r "$TI_SSL_CHAIN" ]] || die "Zertifikatskette $TI_SSL_CHAIN nicht lesbar."
     SSL_LINES+=$'\n'"    SSLCertificateChainFile $TI_SSL_CHAIN"
@@ -359,6 +388,8 @@ vhost() { # $1 port, $2 extra lines (TLS)
     ProxyPassReverse /ws      ws://127.0.0.1:$TI_NODE_PORT/ws
     ProxyPass        /healthz http://127.0.0.1:$TI_NODE_PORT/healthz
     ProxyPassReverse /healthz http://127.0.0.1:$TI_NODE_PORT/healthz
+    ProxyPass        /api     http://127.0.0.1:$TI_NODE_PORT/api
+    ProxyPassReverse /api     http://127.0.0.1:$TI_NODE_PORT/api
     ProxyTimeout 3600
 
     $DEPLOY_LINES
