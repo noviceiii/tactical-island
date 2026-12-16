@@ -46,6 +46,7 @@ Als Umgebungsvariablen nach `sudo` angeben, z. B. `sudo TI_HTTP_PORT=9000 ./scri
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
+| `TI_BASE_PATH` | leer | Unterpfad unter einem bestehenden VirtualHost, z. B. `/games/tactical-island`; dann kein eigener VirtualHost und keine eigenen Ports (siehe unten) |
 | `TI_HTTP_PORT` | `8088` | Apache-HTTP-Port für das Spiel |
 | `TI_HTTPS_PORT` | leer | Zusätzlicher HTTPS-Port; der Client verbindet dort automatisch per `wss://` |
 | `TI_SSL_CERT` / `TI_SSL_KEY` | leer | Zertifikat und Schlüssel; leer = selbstsigniertes Snakeoil-Zertifikat (Browser-Warnung) |
@@ -61,6 +62,39 @@ Als Umgebungsvariablen nach `sudo` angeben, z. B. `sudo TI_HTTP_PORT=9000 ./scri
 | `TI_TURNSTILE` | leer | `off` schaltet ein eingerichtetes Captcha wieder aus |
 
 Beim Update dieselben Variablen wieder angeben.
+
+## Unterpfad unter bestehendem VirtualHost (z. B. Port 443)
+
+Läuft auf dem Server schon eine Website auf Port 443 (mit Zertifikat), kann das Spiel als Unterpfad darin laufen, z. B. `https://example.org/games/tactical-island/`. Das Skript legt dann **keinen** eigenen VirtualHost und **keine** Ports an, sondern nur eine Include-Datei `/etc/apache2/tactical-island/include.conf` mit:
+
+- Reverse Proxy für `…/ws` (WebSocket), `…/api` und `…/healthz` auf den Node-Server (localhost)
+- `Alias` auf den gebauten Client (`dist/client`); Quellcode, `.git` usw. bleiben unerreichbar
+- optional `…/deploy.php` (Webhook)
+
+```bash
+cd /pfad/zur/website/games
+sudo git clone https://github.com/noviceiii/tactical-island.git
+cd tactical-island
+sudo TI_DIR="$PWD" TI_BASE_PATH=/games/tactical-island TI_SERVER_NAME=example.org ./scripts/install-ubuntu.sh
+```
+
+Danach **einmalig** im bestehenden `<VirtualHost *:443>` der Website diese Zeile ergänzen und Apache neu laden:
+
+```apache
+IncludeOptional /etc/apache2/tactical-island/include.conf
+```
+
+```bash
+sudo apache2ctl configtest && sudo systemctl reload apache2
+```
+
+Ein erneuter Lauf des Skripts prüft dann Spiel, API und Webhook über HTTPS. Andere VirtualHosts und Installationen bleiben unverändert; aktiviert werden nur die Module `proxy`, `proxy_http`, `proxy_wstunnel`, `headers` und `alias`.
+
+Hinweise:
+
+- Liegt das Spiel unter dem DocumentRoot, gilt `Alias` vor `.htaccess`-Regeln des Ordners darüber. Globale `RewriteRule`s im VirtualHost, die alles auf ein CMS umleiten, müssen den Unterpfad ausnehmen.
+- `TI_NODE_PORT` muss frei sein (Standard `3080`).
+- Beim Captcha im Turnstile-Widget den Hostnamen der Website eintragen.
 
 ## Update
 

@@ -27,7 +27,7 @@ docker build -t tactical-island .
 docker run -p 8080:8080 tactical-island
 ```
 
-Ubuntu-Server nativ (systemd + Apache als Reverse Proxy): [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md).
+Ubuntu-Server nativ (systemd + Apache als Reverse Proxy): [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md). Auch als Unterpfad einer bestehenden HTTPS-Website möglich (`TI_BASE_PATH`).
 
 ## Spielen
 

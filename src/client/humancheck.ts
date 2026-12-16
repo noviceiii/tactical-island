@@ -26,10 +26,15 @@ export interface HumanConfig {
   human: boolean;
 }
 
+/** API address relative to the page, so the game also works under a sub path. */
+function apiUrl(name: string): string {
+  return new URL(`api/${name}`, document.baseURI).href;
+}
+
 /** Asks the server whether a human check is needed. Without a server (static hosting) there is none. */
 export async function fetchHumanConfig(): Promise<HumanConfig> {
   try {
-    const res = await fetch('/api/config', { cache: 'no-store' });
+    const res = await fetch(apiUrl('config'), { cache: 'no-store' });
     if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return { siteKey: null, human: true };
     const data = (await res.json()) as { turnstileSiteKey?: unknown; human?: unknown };
     const siteKey = typeof data.turnstileSiteKey === 'string' && data.turnstileSiteKey ? data.turnstileSiteKey : null;
@@ -88,7 +93,7 @@ export function showHumanCheck(app: HTMLElement, siteKey: string, header: HTMLEl
       callback: (token: string) => {
         status.classList.remove('error');
         status.textContent = t('human.checking');
-        void fetch('/api/human', {
+        void fetch(apiUrl('human'), {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ token }),
