@@ -1,23 +1,23 @@
-# Installation auf Ubuntu (nativ, ohne Docker)
+# Installation on Ubuntu (native, without Docker)
 
-Getestet mit Ubuntu 24.04 LTS, Apache 2.4. Das Skript `scripts/install-ubuntu.sh` richtet alles ein und kann für Updates erneut ausgeführt werden.
+Tested with Ubuntu 24.04 LTS and Apache 2.4. The script `scripts/install-ubuntu.sh` sets everything up and can be run again for updates.
 
-## Was das Skript macht
+## What the script does
 
-| Schritt | Ergebnis |
+| Step | Result |
 |---|---|
-| Node.js | Installiert Node 26 LTS über NodeSource, falls kein Node ≥ 20 vorhanden ist |
-| Build | Baut direkt im Repository, wenn es bereits im Zielordner liegt; sonst Kopie nach `TI_DIR` (Standard `/opt/tactical-island`). `npm ci`, `npm run build`, entfernt Dev-Abhängigkeiten |
-| Benutzer | Systembenutzer `tactical` ohne Login-Shell |
-| systemd | Service `tactical-island`, Node lauscht nur auf `127.0.0.1:3080` |
-| Apache | Eigene Site `zz-tactical-island.conf` für HTTP und optional HTTPS: liefert den Client statisch aus, leitet `/ws` (WebSocket bzw. WSS, `mod_proxy_wstunnel`) und `/healthz` an Node weiter |
-| Prüfung | Testet `/healthz` und die Startseite über Apache |
+| Node.js | Installs Node 26 LTS from NodeSource if no Node ≥ 20 is present |
+| Build | Builds in place if the repository already sits in the target folder; otherwise copies to `TI_DIR` (default `/opt/tactical-island`). Runs `npm ci`, `npm run build`, removes dev dependencies |
+| User | System user `tactical` without a login shell |
+| systemd | Service `tactical-island`; Node listens only on `127.0.0.1:3080` |
+| Apache | Own site `zz-tactical-island.conf` for HTTP and optionally HTTPS: serves the client statically and forwards `/ws` (WebSocket/WSS, `mod_proxy_wstunnel`), `/api` and `/healthz` to Node. In sub path mode only an include file instead (see below) |
+| Check | Tests `/healthz` and the start page through Apache |
 
-Bestehende Apache-Sites werden nicht verändert:
+Existing Apache sites are left unchanged:
 
-- Ist ein Port bereits per `Listen` geöffnet (z. B. in `ports.conf`), wird er nicht doppelt eingetragen.
-- Nutzt eine andere Site denselben Port, bricht das Skript ab, ausser `TI_SERVER_NAME` ist gesetzt (namensbasierter VirtualHost daneben). Die Site heisst `zz-…` und wird zuletzt geladen, damit sie nie zum Standard-VirtualHost eines geteilten Ports wird.
-- Vor dem Laden läuft `apache2ctl configtest`; Apache wird nur sanft neu geladen (`reload`). Bei einem Fehler wird die Änderung zurückgenommen. Eine Datenbank (MariaDB) wird nicht benötigt: Spielräume leben im Arbeitsspeicher des Node-Servers.
+- A port already opened with `Listen` (e.g. in `ports.conf`) is not added twice.
+- If another site uses the same port, the script stops unless `TI_SERVER_NAME` is set (name-based virtual host alongside). The site is named `zz-…` and loads last, so it never becomes the default virtual host of a shared port.
+- `apache2ctl configtest` runs before loading; Apache is only reloaded gracefully (`reload`). On an error the change is rolled back. No database is needed: game rooms live in the memory of the Node server.
 
 ## Installation
 
@@ -27,9 +27,9 @@ cd ~/tactical-island
 sudo ./scripts/install-ubuntu.sh
 ```
 
-Danach im Browser: `http://<server-ip>:8088/`
+Then open `http://<server-ip>:8088/` in a browser.
 
-**Variante: Repository direkt im Zielordner**, z. B. unter `/var/www`. Das Skript baut dann dort als Besitzer des Ordners, `git pull` funktioniert wie gewohnt:
+**Variant: repository directly in the target folder**, e.g. under `/var/www`. The script then builds there as the owner of the folder, and `git pull` works as usual:
 
 ```bash
 cd /var/www
@@ -38,47 +38,50 @@ cd tactical-island
 sudo TI_DIR="$PWD" TI_HTTP_PORT=8090 TI_HTTPS_PORT=8443 ./scripts/install-ubuntu.sh
 ```
 
-Ein anderer, nicht leerer Ordner wird nie überschrieben.
+Another folder that is not empty is never overwritten.
 
-## Einstellungen
+## Settings
 
-Als Umgebungsvariablen nach `sudo` angeben, z. B. `sudo TI_HTTP_PORT=9000 ./scripts/install-ubuntu.sh`.
+Pass them as environment variables after `sudo`, e.g. `sudo TI_HTTP_PORT=9000 ./scripts/install-ubuntu.sh`.
 
-| Variable | Standard | Bedeutung |
+| Variable | Default | Meaning |
 |---|---|---|
-| `TI_BASE_PATH` | leer | Unterpfad unter einem bestehenden VirtualHost, z. B. `/games/tactical-island`; dann kein eigener VirtualHost und keine eigenen Ports (siehe unten) |
-| `TI_HTTP_PORT` | `8088` | Apache-HTTP-Port für das Spiel |
-| `TI_HTTPS_PORT` | leer | Zusätzlicher HTTPS-Port; der Client verbindet dort automatisch per `wss://` |
-| `TI_SSL_CERT` / `TI_SSL_KEY` | leer | Zertifikat und Schlüssel; leer = selbstsigniertes Snakeoil-Zertifikat (Browser-Warnung) |
-| `TI_SSL_CHAIN` | leer | Optionale Zwischenzertifikate |
-| `TI_SERVER_NAME` | leer | `ServerName` für beide VirtualHosts, z. B. `spiel.example.org`; nötig, um einen Port mit bestehenden Sites zu teilen |
-| `TI_NODE_PORT` | `3080` | Interner Port des Node-Servers (nur localhost) |
-| `TI_DIR` | `/opt/tactical-island` | Installationsordner |
-| `TI_USER` | `tactical` | Service-Benutzer |
-| `TI_NODE_MAJOR` | `26` | Node-Hauptversion, falls Node installiert werden muss |
-| `TI_DEPLOY_HOOK` | `0` | `1` richtet den GitHub-Webhook `deploy.php` ein (siehe unten) |
-| `TI_DEPLOY_BRANCH` | aktueller Branch | Branch, dessen Pushes deployt werden |
-| `TI_TURNSTILE_SITEKEY` / `TI_TURNSTILE_SECRET` | leer | Cloudflare-Turnstile-Keys; schalten das Captcha vor dem Start ein (siehe unten) |
-| `TI_TURNSTILE` | leer | `off` schaltet ein eingerichtetes Captcha wieder aus |
+| `TI_BASE_PATH` | empty | Sub path under an existing virtual host, e.g. `/games/tactical-island`; then no own virtual host and no own ports (see below) |
+| `TI_HTTP_PORT` | `8088` | Apache HTTP port for the game |
+| `TI_HTTPS_PORT` | empty | Additional HTTPS port; the client connects there via `wss://` automatically |
+| `TI_SSL_CERT` / `TI_SSL_KEY` | empty | Certificate and key; empty = self-signed snakeoil certificate (browser warning) |
+| `TI_SSL_CHAIN` | empty | Optional intermediate certificates |
+| `TI_SERVER_NAME` | empty | `ServerName`, e.g. `game.example.org`; needed to share a port with existing sites. Also used for the absolute link preview URL |
+| `TI_PUBLIC_URL` | derived | Public address of the game for the link preview image; default `https://TI_SERVER_NAME` + `TI_BASE_PATH` + `/` |
+| `TI_NODE_PORT` | `3080` | Internal port of the Node server (localhost only) |
+| `TI_DIR` | `/opt/tactical-island` | Installation folder |
+| `TI_USER` | `tactical` | Service user |
+| `TI_NODE_MAJOR` | `26` | Node major version if Node has to be installed |
+| `TI_DEPLOY_HOOK` | `0` | `1` sets up the GitHub webhook `deploy.php` (see below) |
+| `TI_DEPLOY_BRANCH` | current branch | Branch whose pushes are deployed |
+| `TI_TURNSTILE_SITEKEY` / `TI_TURNSTILE_SECRET` | empty | Cloudflare Turnstile keys; enable the captcha before the start (see below) |
+| `TI_TURNSTILE` | empty | `off` disables a configured captcha again |
 
-Beim Update dieselben Variablen wieder angeben.
+Give the same variables again when updating.
 
-## Unterpfad unter bestehendem VirtualHost (z. B. Port 443)
+## Sub path under an existing virtual host (e.g. port 443)
 
-Läuft auf dem Server schon eine Website auf Port 443 (mit Zertifikat), kann das Spiel als Unterpfad darin laufen, z. B. `https://example.org/games/tactical-island/`. Das Skript legt dann **keinen** eigenen VirtualHost und **keine** Ports an, sondern nur eine Include-Datei `/etc/apache2/tactical-island/include.conf` mit:
+If the server already runs a website on port 443 (with a certificate), the game can run as a sub path of it, e.g. `https://example.org/games/tactical-island/`. The script then creates **no** own virtual host and **no** ports, only an include file `/etc/apache2/tactical-island/include.conf` with:
 
-- Reverse Proxy für `…/ws` (WebSocket), `…/api` und `…/healthz` auf den Node-Server (localhost)
-- `Alias` auf den gebauten Client (`dist/client`); Quellcode, `.git` usw. bleiben unerreichbar
-- optional `…/deploy.php` (Webhook)
+- Reverse proxy for `…/ws` (WebSocket), `…/api` and `…/healthz` to the Node server (localhost)
+- `Alias` to the built client (`dist/client`); source code, `.git` etc. stay unreachable
+- optionally `…/deploy.php` (webhook)
+
+A former own site `zz-tactical-island.conf` from an earlier installation is removed.
 
 ```bash
-cd /pfad/zur/website/games
+cd /path/to/website/games
 sudo git clone https://github.com/noviceiii/tactical-island.git
 cd tactical-island
 sudo TI_DIR="$PWD" TI_BASE_PATH=/games/tactical-island TI_SERVER_NAME=example.org ./scripts/install-ubuntu.sh
 ```
 
-Danach **einmalig** im bestehenden `<VirtualHost *:443>` der Website diese Zeile ergänzen und Apache neu laden:
+Then add this line **once** inside the existing `<VirtualHost *:443>` of the website and reload Apache:
 
 ```apache
 IncludeOptional /etc/apache2/tactical-island/include.conf
@@ -88,13 +91,13 @@ IncludeOptional /etc/apache2/tactical-island/include.conf
 sudo apache2ctl configtest && sudo systemctl reload apache2
 ```
 
-Ein erneuter Lauf des Skripts prüft dann Spiel, API und Webhook über HTTPS. Andere VirtualHosts und Installationen bleiben unverändert; aktiviert werden nur die Module `proxy`, `proxy_http`, `proxy_wstunnel`, `headers` und `alias`.
+Running the script again then checks the game, API and webhook over HTTPS. Other virtual hosts and installations stay unchanged; only the modules `proxy`, `proxy_http`, `proxy_wstunnel`, `headers` and `alias` are enabled.
 
-Hinweise:
+Notes:
 
-- Liegt das Spiel unter dem DocumentRoot, gilt `Alias` vor `.htaccess`-Regeln des Ordners darüber. Globale `RewriteRule`s im VirtualHost, die alles auf ein CMS umleiten, müssen den Unterpfad ausnehmen.
-- `TI_NODE_PORT` muss frei sein (Standard `3080`).
-- Beim Captcha im Turnstile-Widget den Hostnamen der Website eintragen.
+- If the game lies below the DocumentRoot, `Alias` takes precedence over `.htaccess` rules of the folders above. Global `RewriteRule`s in the virtual host that send everything to a CMS must exclude the sub path.
+- `TI_NODE_PORT` must be free (default `3080`).
+- For the captcha, enter the website's host name in the Turnstile widget.
 
 ## Update
 
@@ -104,62 +107,66 @@ git pull
 sudo ./scripts/install-ubuntu.sh
 ```
 
-Laufende Online-Partien gehen beim Neustart des Servers verloren.
+Running online matches are lost when the server restarts.
 
-## Captcha vor dem Start (Cloudflare Turnstile)
+## Captcha before the start (Cloudflare Turnstile)
 
-Optional zeigt das Spiel vor dem Menü einen Startbildschirm mit Cloudflare Turnstile. Der Server prüft das Ergebnis bei Cloudflare und setzt ein Sitzungs-Cookie (12 Stunden, HttpOnly). Ohne dieses Cookie lehnt er Verbindungen zum Online-Spiel ab.
+Optionally the game shows a start screen with Cloudflare Turnstile before the menu. The server verifies the result with Cloudflare and sets a session cookie (12 hours, HttpOnly). Without this cookie it refuses connections to online play.
 
-1. Im Cloudflare-Dashboard unter **Turnstile** ein Widget anlegen. Den Hostnamen eintragen, unter dem das Spiel erreichbar ist; der Modus «Managed» ist ein guter Standard.
-2. Site Key und Secret Key einmalig übergeben:
+1. In the Cloudflare dashboard, create a widget under **Turnstile**. Enter the host name the game is reached at; the "Managed" mode is a good default.
+2. Pass the site key and secret key once:
 
 ```bash
 sudo TI_TURNSTILE_SITEKEY=<site-key> TI_TURNSTILE_SECRET=<secret-key> ./scripts/install-ubuntu.sh
 ```
 
-Die Keys landen in `/etc/tactical-island/turnstile.env` (nur root und der Service-Benutzer können sie lesen) und bleiben bei späteren Updates erhalten. `TI_TURNSTILE=off` schaltet das Captcha wieder aus. Ohne Keys läuft das Spiel wie bisher ohne Captcha.
+The keys are stored in `/etc/tactical-island/turnstile.env` (readable only by root and the service user) and are kept on later updates. `TI_TURNSTILE=off` disables the captcha again. Without keys the game runs without a captcha.
 
-Der Node-Server liest die Keys aus den Umgebungsvariablen `TURNSTILE_SITEKEY` und `TURNSTILE_SECRET`, z. B. auch bei `docker run -e`.
+The Node server reads the keys from the environment variables `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET`, e.g. also with `docker run -e`.
 
-## Automatisches Deployment (deploy.php)
+## Link preview (Open Graph)
 
-Mit `TI_DEPLOY_HOOK=1` wird bei jedem Push auf den gewählten Branch automatisch aktualisiert. Voraussetzung: Apache führt PHP aus (mod_php oder php-fpm) und der Server ist für GitHub erreichbar.
+The page contains Open Graph and Twitter Card tags with the image `og-image.jpg` (1200 × 630). Many platforms (Facebook, LinkedIn, X) only accept an absolute image URL. The script therefore writes the absolute address into the built `index.html` when `TI_SERVER_NAME` or `TI_PUBLIC_URL` is set. Check the result with a link preview debugger of the platform; platforms cache previews, so a change may take a while to show.
 
-| Teil | Aufgabe |
+## Automatic deployment (deploy.php)
+
+With `TI_DEPLOY_HOOK=1` every push to the chosen branch updates the installation automatically. Requirements: Apache runs PHP (mod_php or php-fpm) and GitHub can reach the server.
+
+| Part | Task |
 |---|---|
-| `deploy.php` | Unter `/deploy.php` erreichbar. Prüft die GitHub-Signatur (HMAC SHA-256), Event `push` und Branch, schreibt dann nur eine Auftragsdatei. PHP führt keine Befehle aus und braucht kein sudo |
-| `/etc/tactical-island/deploy.ini` | Secret, Branch, Pfad der Auftragsdatei (nur root und www-data lesbar, nicht im Repo) |
-| `tactical-island-deploy.path` | systemd beobachtet die Auftragsdatei und startet `tactical-island-deploy.service` |
-| `/etc/tactical-island/deploy.sh` | `git fetch` + `git merge --ff-only` als Besitzer des Checkouts, danach dieses Skript mit denselben Einstellungen |
+| `deploy.php` | Reachable at `/deploy.php`. Checks the GitHub signature (HMAC SHA-256), event `push` and branch, then only writes a job file. PHP runs no commands and needs no sudo |
+| `/etc/tactical-island/deploy.ini` | Secret, branch, path of the job file (readable only by root and www-data, not in the repository) |
+| `tactical-island-deploy.path` | systemd watches the job file and starts `tactical-island-deploy.service` |
+| `/etc/tactical-island/deploy.sh` | `git fetch` + `git merge --ff-only` as owner of the checkout, then this script with the same settings |
 
-Einrichtung bei GitHub: Repository → *Settings* → *Webhooks* → *Add webhook*
+Setup on GitHub: repository → *Settings* → *Webhooks* → *Add webhook*
 
-| Feld | Wert |
+| Field | Value |
 |---|---|
-| Payload URL | `https://<öffentliche-adresse>/deploy.php` |
+| Payload URL | `https://<public-address>/deploy.php` |
 | Content type | `application/json` |
-| Secret | Ausgabe von `sudo grep secret /etc/tactical-island/deploy.ini` |
+| Secret | Output of `sudo grep secret /etc/tactical-island/deploy.ini` |
 | Events | *Just the push event* |
 
-Deploy-Log: `journalctl -u tactical-island-deploy -f`. Manuell auslösen: `sudo systemctl start tactical-island-deploy`. Lokale Änderungen im Checkout verhindern das Deployment (`--ff-only`), statt sie zu überschreiben.
+Deploy log: `journalctl -u tactical-island-deploy -f`. Trigger manually: `sudo systemctl start tactical-island-deploy`. Local changes in the checkout stop the deployment (`--ff-only`) instead of being overwritten.
 
-## Betrieb
+## Operation
 
-| Zweck | Befehl |
+| Purpose | Command |
 |---|---|
 | Status | `systemctl status tactical-island` |
-| Log Node | `journalctl -u tactical-island -f` |
-| Log Apache | `/var/log/apache2/tactical-island_error.log` |
-| Neustart | `sudo systemctl restart tactical-island` |
-| Entfernen | `sudo ./scripts/install-ubuntu.sh --uninstall` |
+| Node log | `journalctl -u tactical-island -f` |
+| Apache log | `/var/log/apache2/tactical-island_error.log` |
+| Restart | `sudo systemctl restart tactical-island` |
+| Remove | `sudo ./scripts/install-ubuntu.sh --uninstall` |
 
-`--uninstall` entfernt Service, Webhook, Apache-Site und den Benutzer `tactical`. Bei einer Kopie wird der Inhalt von `TI_DIR` gelöscht, bei einem Repository im Zielordner nur `node_modules` und `dist`. Dieselben Variablen wie bei der Installation angeben. Node.js und Apache bleiben installiert.
+`--uninstall` removes the service, webhook, Apache site or include and the user `tactical`. For a copy the contents of `TI_DIR` are deleted, for a repository in the target folder only `node_modules` and `dist`. Give the same variables as for the installation. Node.js and Apache stay installed.
 
-## Fehlerbehebung
+## Troubleshooting
 
-| Problem | Lösung |
+| Problem | Solution |
 |---|---|
-| Seite nicht erreichbar | Firewall: `sudo ufw allow 8088/tcp` |
-| Port belegt | Anderen Port mit `TI_HTTP_PORT`, `TI_HTTPS_PORT` bzw. `TI_NODE_PORT` wählen oder `TI_SERVER_NAME` setzen |
-| Lobby verbindet nicht | `sudo apache2ctl -M \| grep wstunnel` muss `proxy_wstunnel_module` zeigen; Apache-Log prüfen |
-| Bestehende Sites prüfen | `sudo apache2ctl -S` zeigt alle VirtualHosts mit Port und Datei |
+| Page not reachable | Firewall: `sudo ufw allow 8088/tcp` |
+| Port in use | Choose another port with `TI_HTTP_PORT`, `TI_HTTPS_PORT` or `TI_NODE_PORT`, or set `TI_SERVER_NAME` |
+| Lobby does not connect | `sudo apache2ctl -M \| grep wstunnel` must show `proxy_wstunnel_module`; check the Apache log |
+| Check existing sites | `sudo apache2ctl -S` lists all virtual hosts with port and file |
