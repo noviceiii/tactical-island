@@ -327,6 +327,12 @@ fi
 if [[ -n "$TI_BASE_PATH" ]]; then
   log "Apache-Module aktivieren (proxy proxy_http proxy_wstunnel headers alias)"
   a2enmod -q proxy proxy_http proxy_wstunnel headers alias >/dev/null
+  # Switching from the own-port mode: drop our former site (and its Listen ports).
+  if [[ -f "$SITE_FILE" ]]; then
+    log "Bisherige eigene Apache-Site $SITE_FILE entfernen (Unterpfad-Modus)"
+    a2dissite -q "$SITE_NAME" >/dev/null 2>&1 || true
+    rm -f "$SITE_FILE"
+  fi
   install -d -m 755 "$INCLUDE_DIR"
   INCLUDE_BACKUP=""
   if [[ -f "$INCLUDE_FILE" ]]; then
