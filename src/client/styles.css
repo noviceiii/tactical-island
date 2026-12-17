@@ -158,7 +158,8 @@ label { color: var(--ink-soft); font-size: 0.88rem; font-weight: 500; }
 .side-wrap { position: absolute; right: 16px; top: 112px; width: 300px; max-height: calc(100% - 390px); min-height: 100px; display: flex; flex-direction: column; z-index: 2; }
 .side-wrap:has(.side:empty) { display: none; }
 .side-tab {
-  align-self: flex-start; background: var(--paper); padding: 0.2rem 0.9rem 0.1rem; border-radius: 8px 8px 0 0;
+  align-self: flex-start; display: flex; align-items: center; gap: 0.5rem;
+  background: var(--paper); padding: 0.2rem 0.35rem 0.1rem 0.9rem; border-radius: 8px 8px 0 0;
   font-family: var(--font-type); font-size: 0.82rem; color: var(--ink-soft); position: relative; z-index: 1;
 }
 .side-wrap .clip {
@@ -170,6 +171,14 @@ label { color: var(--ink-soft); font-size: 0.88rem; font-weight: 500; }
   border-radius: 0 18px 18px 18px; padding: 1rem 1.1rem; font-size: 0.9rem;
 }
 .side:empty { display: none; }
+.panel-toggle {
+  width: 1.6rem; height: 1.4rem; padding: 0; border-radius: 6px; cursor: pointer; line-height: 1;
+  font: 700 0.9rem var(--font); background: transparent; color: inherit; border: 1.5px solid currentColor; opacity: 0.75;
+}
+.panel-toggle:hover, .panel-toggle:focus-visible { opacity: 1; }
+.side-wrap.min { min-height: 0; }
+.side-wrap.min .side, .side-wrap.min .clip { display: none; }
+.side-wrap.min .side-tab { border-radius: 8px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); }
 .side h3 { margin: 0 0 0.4rem; font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; }
 .side .kv { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.8rem; margin: 0.6rem 0 0.4rem; }
 .side .kv span:nth-child(odd) { color: var(--ink-soft); }
@@ -266,6 +275,11 @@ label { color: var(--ink-soft); font-size: 0.88rem; font-weight: 500; }
   font-family: var(--font-type); font-size: 0.8rem; line-height: 1.5; color: var(--radio);
   box-shadow: inset 0 0 30px rgba(73, 198, 182, 0.12), 0 8px 20px rgba(0, 0, 0, 0.4); z-index: 2;
 }
+.log-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.log-head .panel-toggle { color: var(--mint); }
+.log.min { height: auto; }
+.log.min .log-lines { display: none; }
+.log.min h4 { margin: 0; }
 .log h4 { margin: 0 0 0.35rem; font-family: var(--font); font-size: 0.8rem; letter-spacing: 0.14em; color: var(--mint); font-weight: 600; }
 .log-lines { overflow: auto; flex: 1; }
 .log-lines div { padding: 0.08rem 0; border-bottom: 1px dashed rgba(89, 96, 143, 0.35); }

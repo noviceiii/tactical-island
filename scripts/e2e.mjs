@@ -49,6 +49,16 @@ try {
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}/game-select.png` });
   check((await page.locator('.side h3').first().textContent())?.length > 0, 'unit panel shows selection');
+  // Dossier and radio log can be minimized by button or key and restored.
+  await page.locator('.side-tab .panel-toggle').click();
+  const sideHidden = await page.locator('.side').isHidden();
+  await page.keyboard.press('l');
+  const logHidden = await page.locator('.log-lines').isHidden();
+  await page.screenshot({ path: `${OUT}/panels-min.png` });
+  await page.keyboard.press('i');
+  await page.locator('.log-head .panel-toggle').click();
+  check(sideHidden && logHidden && (await page.locator('.side').isVisible()) && (await page.locator('.log-lines').isVisible()),
+    'dossier and radio log minimize and restore');
   const readyBefore = await page.locator('.bottom-bar .btn').first().textContent();
   const sample = await page.locator('.game').getAttribute('data-reach-sample');
   const [sx, sy] = sample.split(',').map(Number);

@@ -1,12 +1,12 @@
 # Tactical Island
 
-Rundenbasiertes Hex-Strategiespiel im Browser für 1 bis 4 Spieler. Jeder Platz wird wahlweise von einem Menschen oder vom Computer gespielt, lokal (Solo/Hotseat) oder online.
+Turn-based hex strategy game in the browser for 1 to 4 players. Each seat is played by a human or by the computer, locally (solo/hotseat) or online.
 
-Das Spielprinzip ist vom Genre klassischer Insel-Strategiespiele der frühen 1990er-Jahre inspiriert (getrennte Bewegungs- und Angriffsphase, Gelände, Veteranen, Eroberung). Namen, Einheiten, Karten und Grafik sind eigenständig; alle Grafiken werden zur Laufzeit prozedural gezeichnet. Grafikstil «Plüsch-Kommando»: Filz-Hexfelder, Abzeichen-Einheiten mit Bärenohren, Geheimakte, Radar und Funk-Log. Schriften: Fredoka (OFL-1.1) und Special Elite (Apache-2.0), selbst gehostet.
+The gameplay is inspired by the genre of classic island strategy games of the early 1990s (separate movement and attack phases, terrain, veterans, capturing buildings). Names, units, maps and graphics are original; all graphics are drawn procedurally at runtime. Art style "Plush Command": felt hex tiles, badge units with teddy-bear ears, a secret dossier, radar and a radio log. Fonts: Fredoka (OFL-1.1) and Special Elite (Apache-2.0), self-hosted.
 
-![Spielszene](docs/screenshots/spiel.png)
+![Game scene](docs/screenshots/game.png)
 
-## Schnellstart
+## Quick start
 
 ```bash
 npm install
@@ -14,7 +14,7 @@ npm run build
 npm start            # http://localhost:8080
 ```
 
-Entwicklung mit Hot Reload (Client auf :5173, Server auf :8080):
+Development with hot reload (client on :5173, server on :8080):
 
 ```bash
 npm run dev
@@ -27,52 +27,56 @@ docker build -t tactical-island .
 docker run -p 8080:8080 tactical-island
 ```
 
-Ubuntu-Server nativ (systemd + Apache als Reverse Proxy): [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md). Auch als Unterpfad einer bestehenden HTTPS-Website möglich (`TI_BASE_PATH`).
+Native Ubuntu server (systemd + Apache as reverse proxy): [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md). It can also run under a sub path of an existing HTTPS website (`TI_BASE_PATH`).
 
-## Spielen
+## Playing
 
-| Modus | Ablauf |
+| Mode | How |
 |---|---|
-| Solo | Hauptmenü → *Lokales Spiel*, Platz 1 Mensch, übrige Computer |
-| Hotseat | Mehrere Plätze auf *Mensch*; bei Nebel des Krieges erscheint zwischen den Zügen ein Übergabebildschirm |
-| Kampagne | Hauptmenü → *Kampagne*: 6 Missionen „Die Lichter von Solmara“ mit Briefing |
-| Online | *Raum erstellen*, Code oder Link teilen, Mitspieler treten mit *Beitreten* bei; offene Plätze können auch mit KI besetzt werden |
+| Solo | Main menu → *Local game*, seat 1 human, the others computer |
+| Hotseat | Several seats set to *Human*; with fog of war a hand-over screen appears between turns |
+| Campaign | Main menu → *Campaign*: 6 missions "The Lights of Solmara" with briefings |
+| Online | *Create room*, share the code or link, others join with *Join*; open seats can also be filled with AI |
 
-Ein Zug besteht aus **Bewegungsphase** (bewegen, bauen) und **Angriffsphase** (jede Einheit greift einmal an). Ranger erobern Gebäude, wenn sie bis zum nächsten eigenen Zug darauf stehen. Wer das Hauptquartier verliert, scheidet aus. Die Hilfe im Spiel (`?`) erklärt Steuerung und Einheiten.
+A turn consists of a **movement phase** (move, build) and an **attack phase** (each unit attacks once). Rangers capture buildings if they are still on them at the start of their next turn. Losing the headquarters eliminates a player. The in-game help (`?`) explains controls and units.
 
-**Einstellungen** (lokal und in der Online-Lobby): Spielmodus *nacheinander* oder *alle gleichzeitig*, *alle gegen alle* oder *2er-Teams (Co-op)*, Siegbedingung *Hauptquartier* oder *Flagge erobern*, unendliche Munition, unendlicher Treibstoff, 2–4 Spieler. Musik und Effekte sind im Menü und im Spiel regelbar.
+**Settings** (local and in the online lobby): turn mode *one after another* or *all at once*, *free for all* or *teams of two (co-op)*, victory by *headquarters* or *capture the flag*, infinite ammunition, infinite fuel, 2–4 players. Music and effects can be adjusted in the menu and in game.
 
-**Lehrgang:** Im Menü führt «Lehrgang starten» in einer echten Partie Schritt für Schritt durch Einheiten, Gebäude, Bauen und Angreifen.
+**Tutorial:** "Start tutorial" in the menu walks through units, buildings, building and attacking step by step in a real match.
 
-**Musik:** Fünf eigene Rockstücke. In der Audio-Kachel wählst du Start- und Gefechtsmusik und ob ein Stück wiederholt oder alle nacheinander gespielt werden; ⏭ springt zum nächsten Stück.
+**Music:** Five original rock tracks. In the audio tile you choose the start and battle music and whether one track repeats or all play in sequence; ⏭ skips to the next track.
 
-**Aufgeben:** 🏳-Knopf oben rechts oder Taste `G`, mit Rückfrage.
+**Panels:** The dossier and the radio log each have a button to minimize them to their title bar and restore them; keys `I` and `L` do the same. The choice is remembered.
 
-**Captcha (optional):** Mit den Umgebungsvariablen `TURNSTILE_SITEKEY` und `TURNSTILE_SECRET` zeigt das Spiel vor dem Start eine Prüfung mit Cloudflare Turnstile; der Server lässt nur geprüfte Besucher ins Online-Spiel. Siehe [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md).
+**Resign:** 🏳 button at the top right or key `G`, with confirmation.
 
-**Sprachen:** Deutsch, Schweizerdeutsch, English, Français, Español, 中文, 日本語 (Auswahl oben rechts im Hauptmenü). Texte liegen in `src/client/i18n/`; `de.ts` definiert die Schlüssel, der Compiler erzwingt Vollständigkeit.
+**Captcha (optional):** With the environment variables `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET` the game shows a Cloudflare Turnstile check before the start; the server only admits checked visitors to online play. See [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md).
 
-**Logistik:** Angriffe verbrauchen Munition, Bewegung Treibstoff, Flugzeuge verbrauchen zusätzlich pro Zug. Eigene Gebäude und der Versorger füllen auf. Fähre und Kranich transportieren Bodentruppen über Wasser.
+**Link preview:** The page carries Open Graph and Twitter Card tags with a preview image (`og-image.jpg`), so shared links show a picture on social media and in messengers.
 
-## Architektur
+**Languages:** German, Swiss German, English, French, Spanish, Chinese, Japanese (selector at the top right of the main menu). Texts live in `src/client/i18n/`; `de.ts` defines the keys and the compiler enforces completeness.
 
-| Pfad | Inhalt |
+**Logistics:** Attacks use ammunition, movement uses fuel, aircraft also use fuel every turn. Own buildings and the supply truck refill. Ferry and crane carry ground troops across water.
+
+## Architecture
+
+| Path | Contents |
 |---|---|
-| `src/engine` | Reine, deterministische Spiellogik (Regeln, Karten, KI); ohne DOM- oder Node-Abhängigkeit |
-| `src/shared` | WebSocket-Protokoll mit Laufzeitvalidierung |
-| `src/server` | Node-HTTP-Server + WebSocket (`/ws`), autoritative Räume, KI-Züge serverseitig |
-| `src/client` | Vite-Client: Canvas-Renderer, prozedurale Sprites, UI, Web-Audio-Musik |
-| `test` | Vitest: Engine, KI, Logistik/Modi, Musik, Server/Protokoll |
-| `scripts/e2e.mjs` | Browser-Smoke-Test (Chrome/Playwright) |
+| `src/engine` | Pure, deterministic game logic (rules, maps, AI); no DOM or Node dependency |
+| `src/shared` | WebSocket protocol with runtime validation |
+| `src/server` | Node HTTP server + WebSocket (`/ws`), authoritative rooms, AI turns on the server |
+| `src/client` | Vite client: canvas renderer, procedural sprites, UI, Web Audio music |
+| `test` | Vitest: engine, AI, logistics/modes, music, server/protocol |
+| `scripts/e2e.mjs` | Browser smoke test (Chrome/Playwright) |
 
-Der Server validiert jede Aktion mit derselben Engine wie der Client und schickt jedem Spieler nur seine Sicht (Nebel des Krieges). Zufall (Schadensstreuung) läuft über einen Seed im Spielzustand; Partien sind reproduzierbar.
+The server validates every action with the same engine as the client and sends each player only their own view (fog of war). Randomness (damage spread) uses a seed in the game state, so matches are reproducible.
 
-## Qualitätssicherung
+## Quality assurance
 
 ```bash
 npm run typecheck
 npm test
-npm run build && npm run e2e   # benötigt Chrome (CHROME_PATH)
+npm run build && npm run e2e   # needs Chrome (CHROME_PATH)
 ```
 
-Anforderungen und Recherche: [docs/ANFORDERUNGEN.md](docs/ANFORDERUNGEN.md).
+Requirements and research: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).

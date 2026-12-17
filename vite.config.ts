@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   root: 'src/client',
-  publicDir: false,
+  publicDir: 'public',
   // Relative asset paths: the same build runs at / or under a sub path such as /games/tactical-island/.
   base: './',
   build: {

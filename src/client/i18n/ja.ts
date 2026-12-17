@@ -327,6 +327,10 @@ export const ja: Messages = {
   'help.endPhase': 'フェーズ終了',
   'help.nextUnit': '次の行動可能ユニット',
   'help.minimap': 'ミニマップ オン/オフ',
+  'help.dossier': 'ファイルを最小化/元に戻す',
+  'help.log': '無線ログを最小化/元に戻す',
+  'panel.minimize': '最小化',
+  'panel.restore': '元に戻す',
   'help.units': 'ユニット',
   'help.ok': 'わかった',
 

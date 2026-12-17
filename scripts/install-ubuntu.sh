@@ -27,6 +27,7 @@
 #   TI_DEPLOY_HOOK  1 = enable deploy.php GitHub webhook (needs PHP in Apache)
 #   TI_DEPLOY_BRANCH branch the webhook deploys     (default: current branch of the checkout)
 #   TI_BASE_PATH    sub path under an existing vhost, e.g. /games/tactical-island
+#   TI_PUBLIC_URL   public address for the link preview (default from TI_SERVER_NAME + TI_BASE_PATH)
 #                   (writes /etc/apache2/tactical-island/include.conf; the existing
 #                   vhost needs one line: IncludeOptional <that file>). TI_HTTP_PORT,
 #                   TI_HTTPS_PORT and the TLS settings are not used then.
@@ -56,6 +57,7 @@ TI_TURNSTILE_SECRET="${TI_TURNSTILE_SECRET:-}"
 TI_TURNSTILE="${TI_TURNSTILE:-}"
 TI_BASE_PATH="${TI_BASE_PATH:-}"
 TI_BASE_PATH="${TI_BASE_PATH%/}"
+TI_PUBLIC_URL="${TI_PUBLIC_URL:-}"
 
 SERVICE=tactical-island
 SITE_NAME="zz-${SERVICE}"
@@ -118,6 +120,8 @@ fi
   || die "Ports müssen Zahlen sein."
 [[ -z "$TI_BASE_PATH" || "$TI_BASE_PATH" =~ ^(/[A-Za-z0-9._-]+)+$ ]] \
   || die "TI_BASE_PATH muss wie /games/tactical-island aussehen (ohne Leerzeichen, ohne Slash am Ende)."
+[[ -z "$TI_PUBLIC_URL" || "$TI_PUBLIC_URL" =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._~-]*)*$ ]] \
+  || die "TI_PUBLIC_URL muss wie https://example.org/games/tactical-island/ aussehen."
 
 # ---------------------------------------------------------------- packages
 if [[ "$TI_SKIP_APT" != 1 ]]; then
@@ -176,6 +180,21 @@ runuser -u "$BUILD_USER" -- env HOME="$CACHE_DIR" npm_config_cache="$CACHE_DIR/n
 " || die "npm-Installation oder Build fehlgeschlagen (siehe Meldungen oben)."
 [[ -f "$APP_DIR/dist/client/index.html" && -f "$APP_DIR/dist/server/server/main.js" ]] \
   || die "Build unvollständig."
+# Link preview: social platforms need absolute URLs for og:image and og:url.
+PUBLIC_URL="$TI_PUBLIC_URL"
+if [[ -z "$PUBLIC_URL" && -n "$TI_SERVER_NAME" ]]; then
+  if [[ -n "$TI_BASE_PATH" ]]; then PUBLIC_URL="https://$TI_SERVER_NAME$TI_BASE_PATH/"
+  elif [[ -n "$TI_HTTPS_PORT" ]]; then PUBLIC_URL="https://$TI_SERVER_NAME:$TI_HTTPS_PORT/"
+  else PUBLIC_URL="http://$TI_SERVER_NAME:$TI_HTTP_PORT/"; fi
+fi
+if [[ -n "$PUBLIC_URL" ]]; then
+  PUBLIC_URL="${PUBLIC_URL%/}/"
+  log "Link-Vorschau auf $PUBLIC_URL setzen"
+  sed -i \
+    -e "s#content=\"\./og-image\.jpg\"#content=\"${PUBLIC_URL}og-image.jpg\"#g" \
+    -e "s#<meta property=\"og:type\"#<meta property=\"og:url\" content=\"${PUBLIC_URL}\" />\n    &#" \
+    "$APP_DIR/dist/client/index.html"
+fi
 chmod -R a+rX "$APP_DIR/dist" "$APP_DIR/node_modules"
 
 # ---------------------------------------------------------------- human check
@@ -281,7 +300,7 @@ EOF
     echo 'runuser -u "$OWNER" -- git -C "$SRC" fetch --quiet origin "$BRANCH"'
     echo 'runuser -u "$OWNER" -- git -C "$SRC" merge --ff-only --quiet FETCH_HEAD'
     printf 'exec env TI_SKIP_APT=1 TI_DEPLOY_HOOK=1'
-    for v in TI_DIR TI_USER TI_NODE_PORT TI_HTTP_PORT TI_HTTPS_PORT TI_SSL_CERT TI_SSL_KEY TI_SSL_CHAIN TI_SERVER_NAME TI_DEPLOY_BRANCH TI_BASE_PATH; do
+    for v in TI_DIR TI_USER TI_NODE_PORT TI_HTTP_PORT TI_HTTPS_PORT TI_SSL_CERT TI_SSL_KEY TI_SSL_CHAIN TI_SERVER_NAME TI_DEPLOY_BRANCH TI_BASE_PATH TI_PUBLIC_URL; do
       printf ' %s=%q' "$v" "${!v}"
     done
     echo ' "$SRC/scripts/install-ubuntu.sh"'
@@ -608,6 +627,8 @@ VARS=""
 [[ -n "$TI_SSL_CERT" && "$TI_SSL_CERT" != /etc/ssl/certs/ssl-cert-snakeoil.pem ]] && VARS+="TI_SSL_CERT=$TI_SSL_CERT TI_SSL_KEY=$TI_SSL_KEY "
 [[ -n "$TI_SSL_CHAIN" ]] && VARS+="TI_SSL_CHAIN=$TI_SSL_CHAIN "
 [[ -n "$TI_SERVER_NAME" ]] && VARS+="TI_SERVER_NAME=$TI_SERVER_NAME "
+[[ -n "$TI_BASE_PATH" ]] && VARS+="TI_BASE_PATH=$TI_BASE_PATH "
+[[ -n "$TI_PUBLIC_URL" ]] && VARS+="TI_PUBLIC_URL=$TI_PUBLIC_URL "
 [[ "$TI_DEPLOY_HOOK" == 1 ]] && VARS+="TI_DEPLOY_HOOK=1 TI_DEPLOY_BRANCH=$TI_DEPLOY_BRANCH "
 echo "    Update:  git pull && sudo ${VARS}./scripts/install-ubuntu.sh"
 if [[ "$TI_DEPLOY_HOOK" == 1 ]]; then

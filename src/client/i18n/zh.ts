@@ -328,6 +328,10 @@ export const zh: Messages = {
   'help.endPhase': '结束阶段',
   'help.nextUnit': '下一个可行动单位',
   'help.minimap': '小地图 开/关',
+  'help.dossier': '最小化/还原档案',
+  'help.log': '最小化/还原无线电',
+  'panel.minimize': '最小化',
+  'panel.restore': '还原',
   'help.units': '单位',
   'help.ok': '明白了',
 
