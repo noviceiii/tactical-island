@@ -329,6 +329,10 @@ export const de = {
   'help.endPhase': 'Phase beenden',
   'help.nextUnit': 'Nächste bereite Einheit',
   'help.minimap': 'Minikarte ein/aus',
+  'help.dossier': 'Akte minimieren/wiederherstellen',
+  'help.log': 'Funk minimieren/wiederherstellen',
+  'panel.minimize': 'Minimieren',
+  'panel.restore': 'Wiederherstellen',
   'help.units': 'Einheiten',
   'help.ok': 'Verstanden',
 

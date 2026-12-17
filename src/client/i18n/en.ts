@@ -327,6 +327,10 @@ export const en: Messages = {
   'help.endPhase': 'End phase',
   'help.nextUnit': 'Next ready unit',
   'help.minimap': 'Minimap on/off',
+  'help.dossier': 'Minimize/restore dossier',
+  'help.log': 'Minimize/restore radio log',
+  'panel.minimize': 'Minimize',
+  'panel.restore': 'Restore',
   'help.units': 'Units',
   'help.ok': 'Got it',
 

@@ -33,7 +33,9 @@ export class GameView {
   readonly root: HTMLDivElement;
   private readonly renderer: Renderer;
   private readonly side = el('div', { class: 'side', 'aria-live': 'polite' });
-  private readonly sideTab = el('div', { class: 'side-tab' });
+  private readonly sideTab = el('span', { class: 'side-tab-label' });
+  private readonly sideWrap = el('div', { class: 'side-wrap' });
+  private readonly logPanel = el('div', { class: 'log' });
   private coach: TutorialCoach | null = null;
   private readonly hudTop = el('div', { class: 'hud-top' });
   private readonly logBox = el('div', { class: 'log-lines' }, el('div', { class: 'muted' }, t('log.waiting')));
@@ -78,12 +80,13 @@ export class GameView {
       canvas,
       this.hudTop,
       el('div', { class: 'hud-menu' }, zoomOut, zoomIn, helpBtn, resignBtn, menuBtn),
-      el('div', { class: 'side-wrap' }, this.sideTab, el('span', { class: 'clip', 'aria-hidden': 'true' }), this.side),
+      this.sideWrap,
       el('div', { class: 'bottom-bar' }, this.nextBtn, this.endBtn),
       this.radar,
-      el('div', { class: 'log', 'aria-label': t('game.log') }, el('h4', {}, t('log.title')), this.logBox),
+      this.logPanel,
       this.banner,
     );
+    this.buildPanels();
     if (opts.tutorial) {
       // Keep the start area visible beside the coach on wide screens.
       if (window.innerWidth > 820) this.renderer.insetLeft = 370;
@@ -105,6 +108,46 @@ export class GameView {
       toast(tr(m), 'error');
     };
     session.onHandover = (player, proceed) => this.handover(player, proceed);
+  }
+
+  /** Dossier and radio log, each with a button to minimize it to its title bar. */
+  private buildPanels(): void {
+    const state = loadPanelState();
+    const dossierBtn = panelButton(() => this.togglePanel('dossier'));
+    const logBtn = panelButton(() => this.togglePanel('log'));
+    this.sideWrap.append(
+      el('div', { class: 'side-tab' }, this.sideTab, dossierBtn),
+      el('span', { class: 'clip', 'aria-hidden': 'true' }),
+      this.side,
+    );
+    this.logPanel.setAttribute('aria-label', t('game.log'));
+    this.logPanel.append(el('div', { class: 'log-head' }, el('h4', {}, t('log.title')), logBtn), this.logBox);
+    this.panelButtons = { dossier: dossierBtn, log: logBtn };
+    this.setPanel('dossier', state.dossier);
+    this.setPanel('log', state.log);
+  }
+
+  private panelButtons: Record<PanelId, HTMLButtonElement> | null = null;
+
+  private panelEl(id: PanelId): HTMLElement {
+    return id === 'dossier' ? this.sideWrap : this.logPanel;
+  }
+
+  private togglePanel(id: PanelId): void {
+    const minimized = !this.panelEl(id).classList.contains('min');
+    this.setPanel(id, minimized);
+    savePanelState({ ...loadPanelState(), [id]: minimized });
+  }
+
+  private setPanel(id: PanelId, minimized: boolean): void {
+    this.panelEl(id).classList.toggle('min', minimized);
+    const btn = this.panelButtons?.[id];
+    if (!btn) return;
+    btn.textContent = minimized ? '▢' : '–';
+    const label = t(minimized ? 'panel.restore' : 'panel.minimize');
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-expanded', String(!minimized));
   }
 
   mount(parent: HTMLElement): void {
@@ -547,6 +590,8 @@ export class GameView {
           else this.cancel();
           break;
         case 'm': case 'M': this.radar.classList.toggle('hidden'); break;
+        case 'i': case 'I': this.togglePanel('dossier'); break;
+        case 'l': case 'L': this.togglePanel('log'); break;
         case '?': case 'h': case 'H': this.showHelp(); break;
         case 'g': case 'G': this.confirmResign(); break;
         case '+': case '=': this.zoom(1.2); break;
@@ -869,6 +914,8 @@ export class GameView {
         el('span', {}, el('kbd', {}, t('hud.space'))), el('span', {}, t('help.endPhase')),
         el('span', {}, el('kbd', {}, 'N')), el('span', {}, t('help.nextUnit')),
         el('span', {}, el('kbd', {}, 'M')), el('span', {}, t('help.minimap')),
+        el('span', {}, el('kbd', {}, 'I')), el('span', {}, t('help.dossier')),
+        el('span', {}, el('kbd', {}, 'L')), el('span', {}, t('help.log')),
         el('span', {}, el('kbd', {}, 'G')), el('span', {}, t('gm.resignTitle')),
       ),
       el('h3', {}, t('help.units')),
@@ -919,6 +966,31 @@ const buildingName = (type: BuildingType): string => t(`building.${type}`);
 export const teamLetter = (team: number): string => String.fromCharCode(65 + team);
 export function mapName(id: string, fallback: string): string {
   return tr(`map.${id}`) === `map.${id}` ? fallback : tr(`map.${id}`);
+}
+
+type PanelId = 'dossier' | 'log';
+const PANEL_KEY = 'tactical-island.panels';
+
+/** Minimized state of the dossier and the radio log, kept across matches. */
+function loadPanelState(): Record<PanelId, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(PANEL_KEY) ?? '{}') as Partial<Record<PanelId, unknown>>;
+    return { dossier: v.dossier === true, log: v.log === true };
+  } catch {
+    return { dossier: false, log: false };
+  }
+}
+
+function savePanelState(state: Record<PanelId, boolean>): void {
+  try {
+    localStorage.setItem(PANEL_KEY, JSON.stringify(state));
+  } catch {
+    // Storage may be unavailable (private mode); the toggle still works for this match.
+  }
+}
+
+function panelButton(onClick: () => void): HTMLButtonElement {
+  return el('button', { class: 'panel-toggle', type: 'button', onclick: onClick });
 }
 
 /** File number shown on the dossier tab, e.g. "07-B" for unit 7 of player 2. */

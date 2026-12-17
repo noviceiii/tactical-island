@@ -46,6 +46,8 @@ A turn consists of a **movement phase** (move, build) and an **attack phase** (e
 
 **Music:** Five original rock tracks. In the audio tile you choose the start and battle music and whether one track repeats or all play in sequence; ⏭ skips to the next track.
 
+**Panels:** The dossier and the radio log each have a button to minimize them to their title bar and restore them; keys `I` and `L` do the same. The choice is remembered.
+
 **Resign:** 🏳 button at the top right or key `G`, with confirmation.
 
 **Captcha (optional):** With the environment variables `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET` the game shows a Cloudflare Turnstile check before the start; the server only admits checked visitors to online play. See [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md).

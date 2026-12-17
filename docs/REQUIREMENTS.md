@@ -190,5 +190,10 @@ Turn-based hex strategy game in the browser. The gameplay follows the **genre** 
 | P-02 | Preview image in the "Plush Command" style, original artwork, served with the client | `test/preview.test.ts` |
 | P-03 | Absolute image and page URL written at install time from `TI_PUBLIC_URL` or `TI_SERVER_NAME` + `TI_BASE_PATH` | installer check |
 
+### 7.v Panels (v0.6)
+| ID | Requirement | Evidence |
+|---|---|---|
+| U-01 | Dossier and radio log can be minimized to their title bar and restored at any time, by button or key (`I`, `L`); state saved in the browser; 7 languages | e2e |
+
 ## 8 Out of scope
 Accounts/leaderboards, persistence across server restarts, map editor.

@@ -328,6 +328,10 @@ export const gsw: Messages = {
   'help.endPhase': 'Phase beände',
   'help.nextUnit': 'Nächschti bereiti Iiheit',
   'help.minimap': 'Minicharte aa/us',
+  'help.dossier': 'Akte iichlappe/uufmache',
+  'help.log': 'Funk iichlappe/uufmache',
+  'panel.minimize': 'Iichlappe',
+  'panel.restore': 'Wieder uufmache',
   'help.units': 'Iiheite',
   'help.ok': 'Verstande',
 
