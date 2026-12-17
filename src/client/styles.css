@@ -107,6 +107,8 @@ label { color: var(--ink-soft); font-size: 0.88rem; font-weight: 500; }
 .slot .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code { font-family: var(--font-type); font-size: 2rem; letter-spacing: 0.25em; color: var(--rocket-dark); }
 .footer-note { position: relative; max-width: 1100px; margin: 2rem auto 0; color: #a99fc8; font-size: 0.85rem; }
+.version { float: right; font-family: var(--font-type); font-size: 0.8rem; font-weight: 400; letter-spacing: 0.05em; opacity: 0.7; }
+.modal h2 .version { float: none; margin-left: 0.6rem; }
 .chat { display: flex; flex-direction: column; gap: 0.4rem; }
 .chat-log { height: 140px; overflow: auto; background: #0f0b18; color: var(--radio); border: 2px solid var(--violet-line); border-radius: 12px; padding: 0.5rem; font-size: 0.88rem; font-family: var(--font-type); }
 

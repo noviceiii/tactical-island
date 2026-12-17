@@ -40,6 +40,7 @@ try {
   const page = await newPage();
   await page.goto(BASE);
   await page.screenshot({ path: `${OUT}/menu.png` });
+  check(/^v\d+\.\d+\.\d+$/.test((await page.locator('.footer-note .version').textContent()) ?? ''), 'version shown in the menu');
   await page.getByRole('button', { name: 'Spiel starten' }).click();
   await page.waitForSelector('canvas.board');
   await page.waitForTimeout(500);

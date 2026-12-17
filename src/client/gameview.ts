@@ -18,6 +18,7 @@ import { t, tr, type MessageKey } from './i18n/index.js';
 import { el, toast } from './ui.js';
 import { TutorialCoach, type TutorialSignal } from './tutorial.js';
 import { TRACKS, TRACK_ORDER } from './music.js';
+import { APP_VERSION } from './version.js';
 
 export interface GameViewOptions {
   onExit: () => void;
@@ -900,7 +901,7 @@ export class GameView {
       unitRows.push(el('span', {}, el('b', {}, unitName(type))), el('span', { class: 'muted' }, `${UNITS[type].cost} ⚡ · ${unitDesc(type)}`));
     }
     this.openModal(el('div', { class: 'modal' },
-      el('h2', {}, t('help.title')),
+      el('h2', {}, t('help.title'), el('span', { class: 'version' }, `v${APP_VERSION}`)),
       el('h3', {}, t('help.flow')),
       el('p', {}, t('help.p1')),
       el('p', {}, t('help.p2')),

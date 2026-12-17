@@ -48,6 +48,8 @@ A turn consists of a **movement phase** (move, build) and an **attack phase** (e
 
 **Panels:** The dossier and the radio log each have a button to minimize them to their title bar and restore them; keys `I` and `L` do the same. The choice is remembered.
 
+**Version:** shown at the bottom right of the main menu and in the help dialog (taken from `package.json` at build time).
+
 **Resign:** 🏳 button at the top right or key `G`, with confirmation.
 
 **Captcha (optional):** With the environment variables `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET` the game shows a Cloudflare Turnstile check before the start; the server only admits checked visitors to online play. See [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md).

@@ -17,6 +17,7 @@ import { fetchHumanConfig, showHumanCheck } from './humancheck.js';
 import { LocalSession, OnlineSession, clearStoredSession, loadStoredSession } from './session.js';
 import { factionColor, logoSvg } from './sprites.js';
 import { el, select, toast } from './ui.js';
+import { APP_VERSION } from './version.js';
 
 const app = document.getElementById('app')!;
 const NAME_KEY = 'tactical-island.name';
@@ -254,7 +255,8 @@ function showMenu(): void {
 
 function footer(): HTMLElement {
   const [before, after] = t('app.footer').split('{key}');
-  return el('p', { class: 'footer-note' }, before ?? '', el('kbd', {}, '?'), after ?? '');
+  return el('p', { class: 'footer-note' }, before ?? '', el('kbd', {}, '?'), after ?? '',
+    el('span', { class: 'version' }, `v${APP_VERSION}`));
 }
 
 function startMission(m: Mission): void {
